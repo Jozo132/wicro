@@ -21,7 +21,8 @@ The shared engine in `packages/core/src/index.js` contains **no board- or vendor
 
 - `packages/core/src/platform/registry.js` — `WicroPlatformRegistry` and canonical JSDoc interfaces (`ArchitectureDescriptor`, `PlatformAdapter`, `BoardDescriptor`, `FrameworkAdapter`, `FirmwareFormatHandler`, `ProgrammerDescriptor`).
 - `packages/core/src/platform/architectures.js` — `BUILTIN_ARCHITECTURES` (`riscv32`, `riscv64`, `xtensa`, `armv6m`, `armv7-m`, `armv7e-m`, `armv8m-mainline`, `avr`) and `resolveArchitectureTargetArgs()`.
-- `packages/core/src/platform/frameworks.js` — `arduinoFrameworkAdapter`, `bareMetalFrameworkAdapter`, `espIdfFrameworkAdapter`.
+- `packages/core/src/platform/frameworks.js` — Arduino, bare-metal, ESP-IDF and FreeRTOS framework adapters.
+- `packages/core/src/platform/stm32-freertos.js` — verified FreeRTOS kernel acquisition and STM32F401RC Cortex-M4F build configuration.
 - `packages/core/src/platform/formats.js` — `elfFormatHandler`, `flatBinFormatHandler`, `intelHexFormatHandler`, `uf2FormatHandler`, `esp32C3BinFormatHandler`.
 - `packages/core/src/platform/esp32.js` — `ESP32_C3_ARDUINO_RECIPE`, `prepareEsp32C3LinkerScripts()`, and `esp32C3PlatformAdapter`.
 - `packages/core/src/platform/stm32.js` — `stm32BareMetalPlatformAdapter` (second-architecture validation for ARM Cortex-M3/M4/M7).

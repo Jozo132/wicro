@@ -25,6 +25,8 @@
     "test:llvm-build": "node --test scripts/build-llvm-wasm.test.js",
     "test:llvm-release": "node --test scripts/release-llvm-wasm.test.js",
     "test:esp32-hardware": "node --test tests/esp32-c3-hardware.test.js",
+    "test:cortex-emu": "node --test tests/cortex-emu.test.js",
+    "test:stm32-hardware": "node --test tests/stm32-arduino-hardware.test.js",
     "release:llvm:status": "node scripts/release-llvm-wasm.js status",
     "release:llvm:prepare": "node scripts/release-llvm-wasm.js prepare",
     "release:llvm:dry-run": "node scripts/release-llvm-wasm.js dry-run",

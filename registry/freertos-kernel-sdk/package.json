@@ -1,0 +1,25 @@
+{
+  "name": "freertos-kernel-sdk",
+  "version": "11.2.0",
+  "kind": "framework",
+  "description": "FreeRTOS kernel and Cortex-M4F port",
+  "license": "MIT",
+  "metadata": {
+    "upstreamCommit": "0adc196d4bd52a2d91102b525b0aafc1e14a2386",
+    "composition": {
+      "sources": [{
+        "name": "FreeRTOS Kernel V11.2.0",
+        "url": "https://codeload.github.com/FreeRTOS/FreeRTOS-Kernel/zip/0adc196d4bd52a2d91102b525b0aafc1e14a2386",
+        "sha256": "3150cc63b717c8a4c3abb004cb4c8d21ed2562d475fa49d4da392e3d591de36d",
+        "format": "zip",
+        "rules": [
+          { "prefix": "FreeRTOS-Kernel-0adc196d4bd52a2d91102b525b0aafc1e14a2386/include/", "to": "include/" },
+          { "prefix": "FreeRTOS-Kernel-0adc196d4bd52a2d91102b525b0aafc1e14a2386/portable/GCC/ARM_CM4F/", "to": "portable/GCC/ARM_CM4F/" },
+          { "prefix": "FreeRTOS-Kernel-0adc196d4bd52a2d91102b525b0aafc1e14a2386/portable/MemMang/", "to": "portable/MemMang/" },
+          { "prefix": "FreeRTOS-Kernel-0adc196d4bd52a2d91102b525b0aafc1e14a2386/", "to": "", "files": ["tasks.c", "queue.c", "list.c", "timers.c", "event_groups.c", "stream_buffer.c", "LICENSE.md"] }
+        ]
+      }]
+    },
+    "distribution": { "url": "", "archiveType": "zip", "sha256": "cfcfb38efc8061fba4cb5cbbd313f97a7d47cc8231de609f9861deb43c9fa5b5" }
+  }
+}

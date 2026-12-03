@@ -6,7 +6,7 @@ import { inspectElfMemoryStats } from '../../runtime/src/elf-utils.js';
 import { WicroPlatformRegistry } from './platform/registry.js';
 import { createDefaultPlatformRegistry, BUILTIN_PROGRAMMERS } from './platform/defaults.js';
 import { BUILTIN_ARCHITECTURES, resolveArchitectureTargetArgs } from './platform/architectures.js';
-import { BUILTIN_FRAMEWORKS, arduinoFrameworkAdapter, bareMetalFrameworkAdapter, espIdfFrameworkAdapter } from './platform/frameworks.js';
+import { BUILTIN_FRAMEWORKS, arduinoFrameworkAdapter, bareMetalFrameworkAdapter, espIdfFrameworkAdapter, freeRtosFrameworkAdapter } from './platform/frameworks.js';
 import { BUILTIN_FIRMWARE_FORMATS, elfFormatHandler, flatBinFormatHandler, intelHexFormatHandler, uf2FormatHandler, esp32C3BinFormatHandler, esp8266RomFormatHandler } from './platform/formats.js';
 import { ESP32_C3_ARDUINO_RECIPE, prepareEsp32C3LinkerScripts, esp32C3PlatformAdapter } from './platform/esp32.js';
 import { esp8266BareMetalPlatformAdapter } from './platform/esp8266.js';
@@ -23,6 +23,7 @@ export {
   arduinoFrameworkAdapter,
   bareMetalFrameworkAdapter,
   espIdfFrameworkAdapter,
+  freeRtosFrameworkAdapter,
   elfFormatHandler,
   flatBinFormatHandler,
   intelHexFormatHandler,
@@ -476,6 +477,11 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
   };
 
   const platform = platforms.resolvePlatformForBoard(boardDescriptor);
+  if (!platforms.getFramework(frameworkId)) throw new Error(`No registered framework adapter for '${frameworkId}'`);
+  const frameworkConfigurations = /** @type {Record<string,unknown>} */ (originalBoardManifest.metadata?.frameworkConfigurations ?? {});
+  if (platform && !platform.frameworks.includes(frameworkId) && !frameworkConfigurations[frameworkId]) {
+    throw new Error(`Framework '${frameworkId}' is unavailable for board '${board}'`);
+  }
   const linkerFn = toolchain.linkElf?.bind(toolchain) ?? toolchain.linkEsp32Elf?.bind(toolchain);
   if (build.kind === 'firmware' && !linkerFn) {
     throw new Error(`Board '${board}' firmware linking requires a WASM-native ELF linker`);
@@ -520,10 +526,9 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
   }
 
   const hasArduinoSources = sourcePaths.some((path) => /\.(ino|pde)$/i.test(path));
-  const framework = platforms.getFramework(hasArduinoSources ? 'arduino' : frameworkId)
-    ?? platforms.getFramework('arduino')
-    ?? platforms.getFramework('bare-metal');
-  if (!framework) throw new Error(`No registered framework adapter for '${frameworkId}'`);
+  if (hasArduinoSources && frameworkId !== 'arduino' && frameworkId !== 'bare-metal') throw new Error(`Framework '${frameworkId}' does not support Arduino sketches`);
+  const framework = platforms.getFramework(hasArduinoSources ? 'arduino' : frameworkId);
+  if (!framework) throw new Error(`No registered framework adapter for '${hasArduinoSources ? 'arduino' : frameworkId}'`);
 
   const prepared = framework.prepareSources({
     sourcePaths,
@@ -719,6 +724,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
   onProgress?.({ stage: 'write', message: 'Writing firmware artifacts…', percent: 95 });
   const output = build.output ?? '.wicro/build';
   if (generatedCpp) await host.writeFile(`${project}/${output}/sketch.cpp`, generatedCpp);
+  if (sourceMap) await host.writeFile(`${project}/${output}/sketch.cpp.map.json`, `${JSON.stringify(sourceMap, null, 2)}\n`);
   for (const [objectIndex, compiled] of compiledObjects.entries()) {
     const objectName = compiled.path.split('/').pop()?.replace(/\.(ino|pde|c|cc|cpp|cxx|s|S|asm)$/i, '') ?? 'main';
     await host.writeFile(`${project}/${output}/${compiled.path.startsWith('libraries/') ? `library-${objectIndex}` : objectName}.o`, compiled.object);
@@ -773,6 +779,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
     diagnostics: result.diagnostics,
     generatedCpp: generatedCpp ? `${project}/${output}/sketch.cpp` : undefined,
     sourceMap,
+    sourceMapFile: sourceMap ? `${project}/${output}/sketch.cpp.map.json` : undefined,
     sources: sourcePaths,
     libraries: libraries.libraries,
     compileCommands: `${project}/${output}/compile_commands.json`,

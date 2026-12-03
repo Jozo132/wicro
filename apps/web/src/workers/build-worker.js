@@ -376,6 +376,9 @@ const handleBuild = async (requestId, payload) => {
   /** @type {Map<string, string|Uint8Array>} */
   const virtualStore = new Map();
   virtualStore.set(`registry/${payload.boardId}/package.json`, JSON.stringify(boardManifest));
+  if ((payload.framework ?? parsedProject.value.framework) === 'freertos') {
+    virtualStore.set('registry/freertos-kernel-sdk/package.json', JSON.stringify(await loadRegistryManifest(payload.origin, 'freertos-kernel-sdk', Boolean(payload.offline))));
+  }
   for (const provider of boardManifest.metadata?.libraryProviders ?? []) {
     const manifest = await loadRegistryManifest(payload.origin, provider, Boolean(payload.offline));
     virtualStore.set(`registry/${provider}/package.json`, JSON.stringify(manifest));
@@ -402,6 +405,7 @@ const handleBuild = async (requestId, payload) => {
   const host = {
     host: 'browser',
     libraryStorage: await getStorage(),
+    fetch: (url, init) => fetch(resolveAssetUrl(payload.origin, String(url)), init),
     downloadControl: downloadControls.get(requestId),
     downloadProgress: transferOptions(requestId).progress,
     resolveLibraryArtifact: libraryArtifactResolver(payload.origin),

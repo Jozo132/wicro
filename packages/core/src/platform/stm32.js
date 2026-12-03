@@ -1,4 +1,5 @@
 import { resolveStm32ArduinoCompileConfig, prepareStm32ArduinoLinkPlan } from './stm32-arduino.js';
+import { resolveStm32FreeRtosCompileConfig } from './stm32-freertos.js';
 
 /**
  * STM32 bare-metal platform adapter (ARM Cortex-M3/M4/M7).
@@ -26,6 +27,7 @@ export const stm32BareMetalPlatformAdapter = Object.freeze({
   async resolveCompileConfig(context) {
     const { host, board, project, projectManifest, sdk } = context;
     if (board.framework === 'arduino' && board.metadata.arduino) return resolveStm32ArduinoCompileConfig(context);
+    if (board.framework === 'freertos') return resolveStm32FreeRtosCompileConfig(context);
     const buildSection = /** @type {{flags?:string[],defines?:string[]}|undefined} */ (projectManifest.build);
     const extraFlags = Array.isArray(buildSection?.flags) ? buildSection.flags : [];
     const extraDefines = Array.isArray(buildSection?.defines) ? buildSection.defines : [];
@@ -64,6 +66,11 @@ export const stm32BareMetalPlatformAdapter = Object.freeze({
       objects: compiledObjects,
       linkerScripts: { 'firmware.ld': linkerText },
       extraLinkerArgs: ['-nostdlib'],
+      entry: board.framework === 'freertos' ? 'Reset_Handler' : undefined,
+      ...(board.framework === 'freertos' && host.sdkCacheDirectory ? {
+        preopens: { '/sdk': host.sdkCacheDirectory },
+        archivePaths: ['/sdk/lib/libc_nano.a', '/sdk/lib/libgcc.a']
+      } : {}),
       firmwareFormat: board.build.firmwareFormat ?? 'bin'
     };
   }

@@ -1,0 +1,9 @@
+{
+  "name": "stm32f401rc-timer-interrupt-test",
+  "board": "stm32f401rc",
+  "framework": "bare-metal",
+  "build": {
+    "sources": ["main.ino"],
+    "flags": ["-g", "-O0", "-mfpu=fpv4-sp-d16", "-mfloat-abi=softfp"]
+  }
+}

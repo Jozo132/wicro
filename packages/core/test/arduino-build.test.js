@@ -40,9 +40,15 @@ test('core engine preprocesses .ino as C++ and writes generated source', async (
   const result = await engine.execute({ command: 'build', project: 'project', board: 'esp8266' });
 
   assert.equal(result.ok, true);
-  const value = /** @type {{generatedCpp?:string}} */ (result.value);
+  const value = /** @type {{generatedCpp?:string,sourceMapFile?:string}} */ (result.value);
   assert.equal(value.generatedCpp, 'project/.wicro/build/sketch.cpp');
+  assert.equal(value.sourceMapFile, 'project/.wicro/build/sketch.cpp.map.json');
   assert.ok(files.has('project/.wicro/build/sketch.cpp'));
+  const generated = /** @type {string} */ (files.get(value.generatedCpp)).split('\n');
+  const sourceMap = JSON.parse(/** @type {string} */ (files.get(value.sourceMapFile)));
+  assert.equal(generated[sourceMap[0].generatedLine - 1], 'void setup() { pinMode(LED_BUILTIN, OUTPUT); }');
+  assert.equal(sourceMap[0].source, 'blink.ino');
+  assert.equal(sourceMap[0].sourceLine, 1);
   assert.ok(files.has('project/.wicro/build/blink.o'));
 });
 

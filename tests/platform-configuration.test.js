@@ -175,7 +175,7 @@ test('platform setup: dependent fields and two-way Monaco JSON synchronization',
     const { validateStm32F103Image } = await import('../packages/programmers/src/stlink.js');
     assert.ok(validateStm32F103Image(Uint8Array.from(f103Build.bin)).reset & 1);
     const sourcesBeforeFamilyChange = (await json()).build.sources;
-    const rpManufacturer = await page.evaluate(() => /** @type {any} */ (window).__wicroIde.store.boards.find((board) => board.metadata.mcu === 'RP2350')?.metadata.manufacturer);
+    const rpManufacturer = await page.evaluate(() => /** @type {any} */ (window).__wicroIde.store.boards.find((/** @type {{metadata:{mcu:string,manufacturer:string}}} */ board) => board.metadata.mcu === 'RP2350')?.metadata.manufacturer);
     await page.selectOption('#config-type', rpManufacturer);
     await page.selectOption('#config-family', 'RP2350');
     assert.ok((await page.locator('#config-series option').allTextContents()).every((name) => name.includes('RP2350')));

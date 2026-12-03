@@ -305,8 +305,8 @@ const normalizePrototype = (declaration) => {
     .trim();
 };
 
-/** @param {Record<string,string>} tabs */
-export const preprocessIno = (tabs) => {
+/** @param {Record<string,string>} tabs @param {{includeArduino?:boolean}} [options] */
+export const preprocessIno = (tabs, options = {}) => {
   const entries = Object.entries(tabs).sort(([left], [right]) => {
     const leftMain = /(?:^|\/)(?:main|sketch)\.(?:ino|pde)$/i.test(left);
     const rightMain = /(?:^|\/)(?:main|sketch)\.(?:ino|pde)$/i.test(right);
@@ -337,7 +337,7 @@ export const preprocessIno = (tabs) => {
   if (!prototypes.includes('void setup();')) prototypes.unshift('void setup();');
   if (!prototypes.includes('void loop();')) prototypes.unshift('void loop();');
 
-  const cppLines = ['#include <Arduino.h>', ...prototypes, ''];
+  const cppLines = [...(options.includeArduino === false ? [] : ['#include <Arduino.h>']), ...prototypes, ''];
   /** @type {{generatedLine:number,source:string,sourceLine:number}[]} */
   const sourceMap = [];
 
@@ -347,7 +347,7 @@ export const preprocessIno = (tabs) => {
     const lines = text.split(/\r?\n/);
     for (let index = 0; index < lines.length; index++) {
       sourceMap.push({
-        generatedLine: cppLines.length,
+        generatedLine: cppLines.length + 1,
         source,
         sourceLine: index + 1
       });

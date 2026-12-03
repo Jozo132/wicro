@@ -44,7 +44,7 @@ export const arduinoFrameworkAdapter = Object.freeze({
 
     if (inoPaths.length > 0) {
       const tabs = Object.fromEntries(inoPaths.map((path) => [path, sourceFiles[path] ?? '']));
-      const sketch = preprocessIno(tabs);
+      const sketch = preprocessIno(tabs, { includeArduino: board.build.kind !== 'bare-metal' });
       generatedCpp = board.build.kind === 'bare-metal'
         ? `${sketch.cpp}\nextern "C" int main(void) { setup(); for (;;) { loop(); } return 0; }\n`
         : sketch.cpp;
@@ -108,8 +108,16 @@ export const espIdfFrameworkAdapter = Object.freeze({
   }
 });
 
+/** @type {import('./registry.js').FrameworkAdapter} */
+export const freeRtosFrameworkAdapter = Object.freeze({
+  ...bareMetalFrameworkAdapter,
+  id: 'freertos',
+  name: 'FreeRTOS'
+});
+
 export const BUILTIN_FRAMEWORKS = Object.freeze([
   arduinoFrameworkAdapter,
   bareMetalFrameworkAdapter,
-  espIdfFrameworkAdapter
+  espIdfFrameworkAdapter,
+  freeRtosFrameworkAdapter
 ]);

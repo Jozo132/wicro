@@ -13,8 +13,8 @@ import {
   flatBinFormatHandler
 } from '../packages/core/src/index.js';
 import { LlvmWasmToolchain } from '../packages/runtime/src/index.js';
-import { BrowserLlvmWasmToolchain } from '../packages/runtime/src/browser-toolchain.js';
-import { NodeSdkStorage } from '../packages/registry/src/node-cache.js';
+import { BrowserLlvmWasmToolchain, buildWasiDirectoryMap } from '../packages/runtime/src/browser-toolchain.js';
+import { NodeSdkStorage, defaultWicroCacheDirectory } from '../packages/registry/src/node-cache.js';
 import { SdkLifecycleManager, sha256Bytes } from '../packages/registry/src/sdk.js';
 import { CompilerAssetManager } from '../packages/registry/src/compiler-assets.js';
 
@@ -97,6 +97,78 @@ test('canonical platform registry supports registering custom architecture, plat
   assert.deepEqual(summary.frameworks, ['custom-fw']);
   assert.deepEqual(summary.firmwareFormats, ['custom-img']);
   assert.deepEqual(summary.programmers, ['custom-prog']);
+});
+
+test('build rejects an unregistered framework instead of silently selecting another', async () => {
+  const board = await readFile('registry/stm32f103cb/package.json', 'utf8');
+  const store = new Map(/** @type {[string, string|Uint8Array][]} */ ([
+    ['registry/stm32f103cb/package.json', board],
+    ['project/wicro.json', JSON.stringify({ board: 'stm32f103cb', framework: 'unknown-rtos', build: { sources: ['main.c'] } })],
+    ['project/main.c', 'int main(void) { return 0; }']
+  ]));
+  const engine = createWicroEngine({ host: createMemoryHost(store), toolchain: new LlvmWasmToolchain({ llvmPath }) });
+  const result = await engine.execute({ command: 'build', project: 'project' });
+  assert.equal(result.ok, false);
+  assert.match(result.diagnostics?.[0]?.message ?? '', /No registered framework adapter for 'unknown-rtos'/);
+});
+
+test('FreeRTOS dynamic allocation links with the ARM runtime', { skip: process.env.WICRO_FREERTOS_BUILD !== '1' }, async () => {
+  const fixture = 'tests/fixtures/freertos-stress';
+  const config = (await readFile(`${fixture}/FreeRTOSConfig.h`, 'utf8'))
+    .replace('#define configSUPPORT_STATIC_ALLOCATION 1', '#define configSUPPORT_STATIC_ALLOCATION 0');
+  const store = new Map(/** @type {[string, string|Uint8Array][]} */ ([
+    ['registry/stm32f401rc/package.json', await readFile('registry/stm32f401rc/package.json', 'utf8')],
+    ['registry/freertos-kernel-sdk/package.json', await readFile('registry/freertos-kernel-sdk/package.json', 'utf8')],
+    ['project/wicro.json', JSON.stringify({ board: 'stm32f401rc', framework: 'freertos', build: { sources: ['main.c'] } })],
+    ['project/FreeRTOSConfig.h', config],
+    ['project/startup.c', (await readFile(`${fixture}/startup.c`, 'utf8')).replace('[44] = TIM2_IRQHandler', '[44] = 0')],
+    ['project/stm32f401rc.ld', await readFile(`${fixture}/stm32f401rc.ld`, 'utf8')],
+    ['project/main.c', '#include "FreeRTOS.h"\n#include "task.h"\nvoid vApplicationStackOverflowHook(TaskHandle_t task, char *name) {(void)task;(void)name;for (;;) {}}\nstatic void task(void *argument) {(void)argument;for (;;) vTaskDelay(1);}\nint main(void) { xTaskCreate(task, "task", 128, 0, 1, 0); vTaskStartScheduler(); for (;;) {} }']
+  ]));
+  const cache = defaultWicroCacheDirectory();
+  const host = { ...createMemoryHost(store), host: /** @type {'node'} */ ('node'), libraryStorage: new NodeSdkStorage({ root: cache }), sdkCacheDirectory: join(cache, 'stm32-f4-arduino-sdk-1.0.0'), offline: true };
+  const engine = createWicroEngine({ host, toolchain: new LlvmWasmToolchain({ llvmPath }) });
+  const result = await engine.execute({ command: 'build', project: 'project' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(/** @type {Uint8Array} */ (store.get('project/.wicro/build/firmware.bin')).length > 1000);
+});
+
+test('FreeRTOS STM32 firmware matches between Node and browser WASM', { skip: process.env.WICRO_FREERTOS_BUILD !== '1', timeout: 300000 }, async () => {
+  const fixture = 'tests/fixtures/freertos-stress';
+  /** @type {[string, string|Uint8Array][]} */
+  const entries = [['registry/stm32f401rc/package.json', await readFile('registry/stm32f401rc/package.json', 'utf8')]];
+  entries.push(['registry/freertos-kernel-sdk/package.json', await readFile('registry/freertos-kernel-sdk/package.json', 'utf8')]);
+  for (const name of ['wicro.json', 'main.c', 'startup.c', 'stm32f401rc.ld', 'FreeRTOSConfig.h']) entries.push([`project/${name}`, await readFile(`${fixture}/${name}`, 'utf8')]);
+  const cache = defaultWicroCacheDirectory();
+  const sdk = join(cache, 'stm32-f4-arduino-sdk-1.0.0');
+  /** @type {[string, Uint8Array][]} */
+  const sdkFiles = [];
+  const collect = async (/** @type {string} */ relative) => {
+    for (const entry of await readdir(join(sdk, relative), { withFileTypes: true })) {
+      const path = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) await collect(path);
+      else if (entry.isFile()) sdkFiles.push([path, await readFile(join(sdk, path))]);
+    }
+  };
+  await collect('gcc/include');
+  await collect('sysroot/include');
+  await collect('lib');
+  const directory = buildWasiDirectoryMap(sdkFiles);
+  const module = await WebAssembly.compile(await readFile(llvmPath));
+  const nodeStore = new Map(entries), browserStore = new Map(entries);
+  const storage = new NodeSdkStorage({ root: cache });
+  const makeHost = (/** @type {Map<string,string|Uint8Array>} */ store, /** @type {'node'|'browser'} */ kind) => ({ ...createMemoryHost(store), host: kind, libraryStorage: storage, sdkCacheDirectory: sdk, offline: true });
+  const node = createWicroEngine({ host: makeHost(nodeStore, 'node'), toolchain: new LlvmWasmToolchain({ llvmPath }) });
+  const browser = createWicroEngine({ host: makeHost(browserStore, 'browser'), toolchain: new BrowserLlvmWasmToolchain({ loadModule: async () => module, resolvePreopen: async () => directory }) });
+  for (const engine of [node, browser]) {
+    const result = await engine.execute({ command: 'build', project: 'project' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+  for (const extension of ['elf', 'bin']) {
+    const nodeImage = /** @type {Uint8Array} */ (nodeStore.get(`project/.wicro/build/firmware.${extension}`));
+    const browserImage = /** @type {Uint8Array} */ (browserStore.get(`project/.wicro/build/firmware.${extension}`));
+    assert.equal(Buffer.compare(nodeImage, browserImage), 0);
+  }
 });
 
 test('Node.js and Browser WASI produce byte-for-byte identical STM32F103CB ELF, BIN, HEX and UF2 firmware', async () => {

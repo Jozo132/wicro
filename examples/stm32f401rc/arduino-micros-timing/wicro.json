@@ -1,0 +1,8 @@
+{
+  "name": "stm32f401rc-arduino-micros-timing",
+  "board": "stm32f401rc",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  }
+}

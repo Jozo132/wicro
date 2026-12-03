@@ -40,6 +40,7 @@ export const createStm32DfuProfile = (options) => Object.freeze({
   fallbackSectors: options.fallbackSectors
 });
 
+/** @param {number} address @param {Array<{count:number,size:number}>} groups */
 const sectors = (address, groups) => {
   /** @type {Array<{address:number,size:number,readable:boolean,erasable:boolean,writable:boolean}>} */
   const result = [];

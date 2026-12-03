@@ -1,0 +1,7 @@
+{
+  "name": "freertos-stress",
+  "board": "stm32f401rc",
+  "framework": "freertos",
+  "freertos": { "heap": 4 },
+  "build": { "sources": ["main.c"] }
+}
