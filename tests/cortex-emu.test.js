@@ -104,6 +104,35 @@ const gpioOperations = [
 ];
 
 /** @type {['read'|'write', number, number][]} */
+const crcOperations = [
+  ['read', 0x40023000, 0],
+  ['read', 0x40023004, 0],
+  ['read', 0x40023008, 0],
+  ['write', 0x40023000, 0x12345678],
+  ['write', 0x40023830, 0x1000],
+  ['read', 0x40023000, 0],
+  ['read', 0x40023004, 0],
+  ['read', 0x40023008, 0],
+  ['write', 0x40023004, 0x1234abcd],
+  ['read', 0x40023004, 0],
+  ['write', 0x40023000, 0x12345678],
+  ['read', 0x40023000, 0],
+  ['write', 0x40023830, 0],
+  ['read', 0x40023000, 0],
+  ['read', 0x40023004, 0],
+  ['read', 0x40023008, 0],
+  ['write', 0x40023000, 0x87654321],
+  ['write', 0x40023830, 0x1000],
+  ['read', 0x40023000, 0],
+  ['write', 0x40023000, 0x87654321],
+  ['read', 0x40023000, 0],
+  ['write', 0x40023008, 1],
+  ['read', 0x40023000, 0],
+  ['read', 0x40023004, 0],
+  ['read', 0x40023008, 0]
+];
+
+/** @type {['read'|'write', number, number][]} */
 const usbOperations = [
   ['read', 0x40023834, 0],
   ['write', 0x40023834, 0x80],
@@ -878,7 +907,7 @@ test('STM32F401 GPIO, USB, USART2 and instruction stepping match ST-Link hardwar
   try {
     /** @type {number[]} */ const expected = [];
     const commands = [];
-    for (const [operation, address, value] of [...gpioOperations, ...usbOperations, ...uartOperations, ...timerOperations, ...customPllOperations, ...flashLockOperations, ...spiOperations, ...dmaOperations]) {
+    for (const [operation, address, value] of [...gpioOperations, ...crcOperations, ...usbOperations, ...uartOperations, ...timerOperations, ...customPllOperations, ...flashLockOperations, ...spiOperations, ...dmaOperations]) {
       if (operation === 'write8') {
         emulator.write8(handle, address, value);
         commands.push(`mwb ${address} ${value}`);
@@ -908,6 +937,24 @@ test('STM32F401 GPIO, USB, USART2 and instruction stepping match ST-Link hardwar
       assert.ok(emulator.step(handle) > 0);
       cpuExpected.push([emulator.getReg(handle, 0), emulator.getReg(handle, 1), emulator.getReg(handle, 6), emulator.getReg(handle, 15), emulator.getReg(handle, 16)]);
       commands.push(`step; set registers [get_reg {r0 r1 r6 pc xPSR}]; echo "WICRO_CPU_${index} [dict get $registers r0] [dict get $registers r1] [dict get $registers r6] [dict get $registers pc] [dict get $registers xPSR]"`);
+    }
+    const aluInstructions = [0x2001, 0x07c0, 0x2101, 0x1800, 0x4141, 0x3901, 0x4181, 0x424a, 0x0852, 0x17d2, 0x41c8, 0xbe00];
+    const aluCode = Buffer.alloc(aluInstructions.length * 2);
+    aluInstructions.forEach((instruction, index) => aluCode.writeUInt16LE(instruction, index * 2));
+    for (let index = 0; index < aluCode.length; index += 4) {
+      const word = aluCode.readUInt32LE(index);
+      emulator.write32(handle, 0x20000000 + index, word);
+      commands.push(`mww ${0x20000000 + index} ${word}`);
+    }
+    for (let index = 0; index < 3; index++) emulator.setReg(handle, index, 0);
+    emulator.setReg(handle, 16, 0x01000000);
+    emulator.setReg(handle, 15, 0x20000000);
+    commands.push('reg r0 0', 'reg r1 0', 'reg r2 0', 'reg xPSR 0x01000000', 'reg pc 0x20000000');
+    /** @type {number[][]} */ const aluExpected = [];
+    for (let index = 0; index < aluInstructions.length - 1; index++) {
+      assert.ok(emulator.step(handle) > 0);
+      aluExpected.push([emulator.getReg(handle, 0), emulator.getReg(handle, 1), emulator.getReg(handle, 2), emulator.getReg(handle, 15), emulator.getReg(handle, 16)].map((value) => value >>> 0));
+      commands.push(`step; set registers [get_reg {r0 r1 r2 pc xPSR}]; echo "WICRO_ALU_${index} [dict get $registers r0] [dict get $registers r1] [dict get $registers r2] [dict get $registers pc] [dict get $registers xPSR]"`);
     }
     for (let index = 0; index < 4; index++) {
       emulator.write32(handle, 0x20000000 + index * 4, 0xbf00bf00);
@@ -1051,6 +1098,12 @@ test('STM32F401 GPIO, USB, USART2 and instruction stepping match ST-Link hardwar
     cpuObserved.forEach((match, index) => {
       assert.equal(Number(match[1]), index);
       assert.deepEqual(match.slice(2).map((value) => Number.parseInt(value, 16)), cpuExpected[index], `CPU step ${index}\n${output}`);
+    });
+    const aluObserved = [...output.matchAll(/WICRO_ALU_(\d+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)/gi)];
+    assert.equal(aluObserved.length, aluExpected.length, output);
+    aluObserved.forEach((match, index) => {
+      assert.equal(Number(match[1]), index);
+      assert.deepEqual(match.slice(2).map((value) => Number.parseInt(value, 16)), aluExpected[index], `ALU step ${index}\n${output}`);
     });
     const cycleSamples = [...output.matchAll(/WICRO_CYCLES_(\d+) (0x[0-9a-f]+)/gi)];
     assert.equal(cycleSamples.length, 10, output);

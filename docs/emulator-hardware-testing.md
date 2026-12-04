@@ -132,6 +132,12 @@ the USART data register instead of discarding bytes. Pin mux changes can prevent
 capture, but individual electrical bit levels are not modeled. Receive,
 interrupts, DMA, alternate TX pins and other frame formats are unsupported.
 
+F401 CRC supports word feeds using the fixed CRC-32 polynomial, its 8-bit
+independent-data register and accumulator reset. The selected reset state and
+two consecutive word results and clock-gate behavior were compared with the
+connected F401RC on 3 December 2026. Subword accesses, other CRC registers and
+timing are unsupported.
+
 F401 SPI1 supports software-selected 8-bit master transfers when no SPI pins are
 configured to their alternate function; the disconnected input receives zero.
 Timing is approximate. Pin-level SPI, overrun, interrupts and DMA remain
@@ -190,6 +196,9 @@ interrupts continue. The FPU is used in thread mode only; the interrupt handler
 does not use floating-point instructions. Direct SRAM instruction probes also
 compare selected exact single-precision add, subtract, multiply and divide
 results and register moves with the board.
+On 3 December 2026 the same live comparison also checked the CRC observations
+above and eleven additional instruction snapshots covering arithmetic, shifts,
+carry and borrow, including `r0`, `r1`, `r2`, `pc` and `xPSR`.
 
 ### Timing comparisons
 
