@@ -152,6 +152,23 @@ test('source-built compiler candidate supplies real ARM headers in Node and brow
     }
     await assert.rejects(toolchain.compileSource(source, 'armv8m-mainline', { mcpu: 'cortex-m55' }, { compilerFlags: ['-nostdinc'] }), /stdint.h/);
   }
+  if (process.env.WICRO_TEST_LD_CANDIDATE) {
+    const directory = await mkdtemp(join(tmpdir(), 'wicro-candidate-link-'));
+    try {
+      const object = await node.compileC('int firmware_entry(void) { return 7; }', 'xtensa', { mcpu: 'esp32' });
+      await writeFile(join(directory, 'main.o'), object.object);
+      await writeFile(join(directory, 'firmware.ld'), 'SECTIONS { . = 0x40000000; .text : { *(.text*) } }');
+      const linked = await new NodeWasiRunner().run(process.env.WICRO_TEST_LD_CANDIDATE, {
+        args: ['ld', '-T', '/tmp/firmware.ld', '-e', 'firmware_entry', '/tmp/main.o', '-o', '/tmp/firmware.elf'],
+        preopens: { '/tmp': directory }
+      });
+      assert.equal(linked.exitCode, 0, linked.stderr || linked.stdout);
+      const elf = await readFile(join(directory, 'firmware.elf'));
+      assert.equal(elf.readUInt16LE(18), 94);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
 });
 
 test('shared compiler manifest lists targets and matches LLVM cache integrity', async () => {
