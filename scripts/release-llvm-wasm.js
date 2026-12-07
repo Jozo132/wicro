@@ -272,6 +272,7 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
     artifacts.ld = {
       ...(isRecord(artifacts.ld) ? artifacts.ld : {}),
       url: `${baseUrl}/${ldDistributionFilename}`,
+      license: 'GPL-3.0-or-later',
       filename: 'ld.wasm',
       distributionFilename: ldDistributionFilename,
       sha256: ldDistributionSha,
@@ -281,6 +282,17 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
       compression: ldEncoded ? (compression === 'br' ? 'br' : 'gzip') : null,
       mirrors: []
     };
+    delete artifacts.ld.source;
+    const sourcePath = resolve(sourceCache, 'ld-source.tar.gz');
+    if (existsSync(sourcePath)) {
+      const source = readFileSync(sourcePath);
+      artifacts.ld.source = {
+        filename: 'ld-source.tar.gz',
+        url: `${baseUrl}/ld-source.tar.gz`,
+        sha256: createHash('sha256').update(source).digest('hex'),
+        size: source.length
+      };
+    }
   } else {
     delete artifacts.ld;
   }
@@ -318,6 +330,9 @@ export const generateReleaseNotes = (manifest, version, repo, tag) => {
     const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
     if (!artifact) continue;
     lines.push(`- \`${String(artifact.filename)}\`: ${String(artifact.size)} bytes, SHA-256 \`${String(artifact.uncompressedSha256)}\``);
+    if (name === 'ld' && isRecord(artifact.source)) {
+      lines.push(`- GNU ld license: \`${String(artifact.license)}\`; corresponding source: ${String(artifact.source.url)} (SHA-256 \`${String(artifact.source.sha256)}\`)`);
+    }
   }
   const revisions = isRecord(manifest.revisions) ? manifest.revisions : {};
   lines.push('', '## Provenance', '', `- LLVM upstream: \`${String(revisions['llvm-project'] ?? 'unknown')}\``, `- LLVM commit: \`${String(revisions['llvm-project-commit'] ?? 'unknown')}\``, `- Espressif source: \`${String(revisions['esp-wasm'] ?? 'unknown')}\``, `- WASI SDK: \`${String(revisions['wasi-sdk'] ?? 'unknown')}\``, '', 'Release assets and hashes were generated locally and must be independently verified before publication.');
@@ -339,8 +354,33 @@ export const generateSha256Sums = (manifest) => {
     if (!/^[a-f0-9]{64}$/.test(uncompressedHash)) throw new Error(`Invalid uncompressed SHA-256 for ${filename}.`);
     lines.push(`${distributionHash}  ${distributionFilename}`);
     if (distributionFilename !== filename) lines.push(`${uncompressedHash}  ${filename}`);
+    if (name === 'ld' && isRecord(artifact.source)) {
+      const sourceHash = String(artifact.source.sha256);
+      if (!/^[a-f0-9]{64}$/.test(sourceHash) || artifact.source.filename !== 'ld-source.tar.gz') throw new Error('Invalid GNU ld source metadata.');
+      lines.push(`${sourceHash}  ld-source.tar.gz`);
+    }
   }
   return `${lines.join('\n')}\n`;
+};
+
+/** @param {Record<string,unknown>} manifest @param {boolean} [requireSource] @returns {Record<string,unknown>[]} */
+export const releaseDistributionAssets = (manifest, requireSource = false) => {
+  const artifacts = isRecord(manifest.artifacts) ? manifest.artifacts : {};
+  const result = [];
+  for (const name of ['clang', 'ld']) {
+    const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
+    if (!artifact) continue;
+    result.push(artifact);
+    if (name === 'ld') {
+      const source = isRecord(artifact.source) ? artifact.source : null;
+      if (!source && !requireSource) continue;
+      if (!source || source.filename !== 'ld-source.tar.gz' || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(source.sha256) || typeof source.size !== 'number' || source.size < 1) {
+        throw new Error('Publishing GNU ld requires a verified ld-source.tar.gz archive.');
+      }
+      result.push(source);
+    }
+  }
+  return result;
 };
 
 /** @param {string[]} [releases] @param {'patch'|'minor'|'major'} [bump] @param {string|null} [latestTagOnly] */
@@ -486,6 +526,12 @@ export const publishPreparedRelease = async (options) => {
   const release = isRecord(options.manifest.release) ? options.manifest.release : null;
   const tag = release && typeof release.tag === 'string' ? release.tag : null;
   if (!tag) throw new Error('Prepared manifest has no release tag.');
+  const releaseAssets = releaseDistributionAssets(options.manifest, true);
+  const source = releaseAssets.find((artifact) => artifact.filename === 'ld-source.tar.gz');
+  if (source) {
+    const bytes = await readFile(resolve(cacheDir, 'ld-source.tar.gz'));
+    if (bytes.length !== source.size || createHash('sha256').update(bytes).digest('hex') !== source.sha256) throw new Error('GNU ld source archive differs from the staged release plan.');
+  }
   const work = await mkdtemp(join(tmpdir(), 'wicro-llvm-release-'));
   /** @type {{id:number,url:string,assets:string[],changedFiles:string[]}} */
   let draft = { id: 0, url: '', assets: [], changedFiles: [] };
@@ -523,6 +569,11 @@ export const publishPreparedRelease = async (options) => {
       else if (artifact.compression === 'gzip') await writeFile(distributionPath, gzipSync(raw));
       else await writeFile(distributionPath, raw);
       uploadPaths.push(distributionPath);
+    }
+    if (source) {
+      const sourcePath = resolve(work, 'ld-source.tar.gz');
+      await writeFile(sourcePath, await readFile(resolve(cacheDir, 'ld-source.tar.gz')));
+      uploadPaths.push(sourcePath);
     }
     await atomicWriteJson(resolve(work, 'manifest.json'), options.manifest);
     await writeFile(resolve(work, 'SHA256SUMS'), generateSha256Sums(options.manifest), 'utf8');
@@ -570,11 +621,8 @@ export const verifyDraftAssets = async (repo, draftId, manifest) => {
   if (!release || release.draft !== true) throw new Error(`Draft release ${draftId} was not found before publication.`);
   /** @type {{name:string,size?:number,browser_download_url:string,url?:string}[]} */
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const artifacts = isRecord(manifest.artifacts) ? manifest.artifacts : {};
   const token = await getGhToken();
-  for (const name of ['clang', 'ld']) {
-    const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
-    if (!artifact) continue;
+  for (const artifact of releaseDistributionAssets(manifest, true)) {
     const distributionFilename = typeof artifact.distributionFilename === 'string' ? artifact.distributionFilename : String(artifact.filename);
     const apiAsset = assets.find((asset) => asset.name === distributionFilename);
     if (!apiAsset) throw new Error(`Draft asset ${distributionFilename} is missing.`);
@@ -608,11 +656,8 @@ export const verifyPublishedRelease = async (repo, tag, manifest) => {
   if (!release || release.draft === true) throw new Error(`Published release ${tag} is missing or still a draft.`);
   /** @type {{name:string,size?:number,browser_download_url:string,url?:string}[]} */
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const artifacts = isRecord(manifest.artifacts) ? manifest.artifacts : {};
   const verified = [];
-  for (const name of ['clang', 'ld']) {
-    const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
-    if (!artifact) continue;
+  for (const artifact of releaseDistributionAssets(manifest)) {
     const distributionFilename = typeof artifact.distributionFilename === 'string' ? artifact.distributionFilename : String(artifact.filename);
     const apiAsset = assets.find((asset) => asset.name === distributionFilename);
     if (!apiAsset) throw new Error(`Published asset ${distributionFilename} is missing.`);
@@ -777,6 +822,7 @@ export const main = async (argv = process.argv.slice(2)) => {
   if (options.command === 'prepare' || options.command === 'dry-run') {
     if (!['none', 'br', 'gzip'].includes(options.compression)) throw new Error("Invalid --compression. Use 'none', 'br', or 'gzip'.");
     const manifest = generateManifest(existingManifest, proposedVersion, options.repo, proposedTag, local, /** @type {'none'|'br'|'gzip'} */ (options.compression));
+    releaseDistributionAssets(manifest, true);
     const manifestValidation = validateManifest(manifest);
     if (!manifestValidation.valid) throw new Error(`Generated manifest is invalid: ${manifestValidation.diagnostics.join(' ')}`);
     if (options.command === 'prepare') {

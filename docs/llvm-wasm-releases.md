@@ -82,7 +82,7 @@ Publication is never automatic:
 npm run release:llvm:publish -- --publish-authorization=I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE
 ```
 
-The workflow creates a draft, uploads `llvm.wasm`, `ld.wasm` when available, `manifest.json`, `SHA256SUMS`, and release notes, verifies names/sizes/hashes, publishes the draft, verifies the public assets, and then synchronizes repository manifests.
+The workflow creates a draft, uploads `llvm.wasm`, `ld.wasm` and its `ld-source.tar.gz` corresponding source when available, `manifest.json`, `SHA256SUMS`, and release notes, verifies names/sizes/hashes, publishes the draft, verifies the public assets, and then synchronizes repository manifests. The GNU linker is GPL-3.0-or-later; its source archive must be present in the cache before preparation and must match the staged plan at publication.
 
 Do not rerun `publish` merely to retry a collision. If a draft remains, inspect it with:
 

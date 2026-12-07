@@ -14,6 +14,7 @@ import {
   generateSha256Sums,
   inspectLocalArtifacts,
   parseLlvmReleaseTag,
+  releaseDistributionAssets,
   validateManifest,
   validateWasmStructure
 } from './release-llvm-wasm.js';
@@ -165,6 +166,30 @@ test('compressed manifest metadata records compressed and uncompressed hashes', 
   assert.ok(Number(artifacts.clang.size) < Number(artifacts.clang.uncompressedSize));
     assert.match(generateSha256Sums(manifest), /llvm\.wasm\.gz/);
     assert.match(generateSha256Sums(manifest), /  llvm\.wasm$/m);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('release metadata records GNU linker source and license', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wicro-release-source-'));
+  try {
+    const wasm = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00]);
+    await writeFile(join(root, 'llvm.wasm'), wasm);
+    await writeFile(join(root, 'ld.wasm'), wasm);
+    await writeFile(join(root, 'ld-source.tar.gz'), 'source archive');
+    const local = await inspectLocalArtifacts(root, existingManifest);
+    const manifest = generateManifest(existingManifest, '1.0.1', 'Jozo132/wicro', 'llvm-wasm-v1.0.1', local, 'none', root);
+    const artifacts = /** @type {Record<string,Record<string,any>>} */ (manifest.artifacts);
+    assert.equal(artifacts.ld.license, 'GPL-3.0-or-later');
+    assert.equal(artifacts.ld.source.filename, 'ld-source.tar.gz');
+    assert.equal(artifacts.ld.source.sha256, createHash('sha256').update('source archive').digest('hex'));
+    assert.match(generateSha256Sums(manifest), /  ld-source\.tar\.gz\n$/);
+    assert.equal(validateManifest(manifest).valid, true);
+    assert.equal(releaseDistributionAssets(manifest).length, 3);
+    delete artifacts.ld.source;
+    assert.equal(releaseDistributionAssets(manifest).length, 2);
+    assert.throws(() => releaseDistributionAssets(manifest, true), /requires a verified/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
