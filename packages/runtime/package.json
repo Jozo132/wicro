@@ -12,6 +12,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@bjorn3/browser_wasi_shim": "^0.4.2"
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "fflate": "^0.8.3"
   }
 }

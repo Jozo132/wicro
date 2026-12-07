@@ -5,10 +5,129 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { LlvmWasmToolchain, NodeWasiRunner, validateEsp32Image } from '../src/index.js';
+import { embedClangResources, newlibResourceSection, readClangResources } from '../src/clang-resources.js';
+import { BrowserLlvmWasmToolchain } from '../src/browser-toolchain.js';
 
 const llvmUrl = new URL('../../../toolchain/llvm-wasm/cache/llvm.wasm', import.meta.url);
 const ldUrl = new URL('../../../toolchain/llvm-wasm/cache/ld.wasm', import.meta.url);
 const manifestUrl = new URL('../../../toolchain/llvm-wasm/manifest.json', import.meta.url);
+
+test('Clang resource sections round-trip deterministically and reject unsafe paths', async () => {
+  const wasm = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
+  const headers = { 'nested/header.h': 'nested', 'stdint.h': 'stdint' };
+  const embedded = embedClangResources(wasm, headers);
+  const module = await WebAssembly.compile(embedded);
+  assert.deepEqual(readClangResources(module), { 'nested/header.h': 'nested', 'stdint.h': 'stdint' });
+  assert.deepEqual(embedClangResources(wasm, { 'stdint.h': 'stdint', 'nested/header.h': 'nested' }), embedded);
+  assert.equal(readClangResources(await WebAssembly.compile(wasm)), null);
+  const unsafe = await WebAssembly.compile(embedClangResources(wasm, { '../escape': 'bad' }));
+  assert.throws(() => readClangResources(unsafe), /Invalid Clang resource/);
+});
+
+test('Node and browser compilers automatically discover embedded Clang headers', async () => {
+  const wasm = embedClangResources(await readFile(llvmUrl), { 'probe.h': '#define RESOURCE_VALUE 37\n' });
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-resource-test-'));
+  try {
+    const compiler = join(directory, 'llvm.wasm');
+    await writeFile(compiler, wasm);
+    const module = await WebAssembly.compile(wasm);
+    const node = new LlvmWasmToolchain({ llvmPath: compiler });
+    const browser = new BrowserLlvmWasmToolchain({ loadModule: async () => module });
+    const source = '#include <probe.h>\nint value(void) { return RESOURCE_VALUE; }';
+    for (const toolchain of [node, browser]) {
+      const result = await toolchain.compileSource(source, 'armv7-m', { mcpu: 'cortex-m3' }, { compilerFlags: ['-ffreestanding'] });
+      assert.equal(result.object[0], 0x7f);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('Node and browser expose embedded newlib headers only for ARM after SDK headers', async () => {
+  const wasm = embedClangResources(embedClangResources(await readFile(llvmUrl), { 'probe.h': '#define CLANG_VALUE 1\n' }), {
+    'include/wicro_newlib_test.h': '#define NEWLIB_VALUE 11\n'
+  }, newlibResourceSection);
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-newlib-test-'));
+  try {
+    const compiler = join(directory, 'llvm.wasm');
+    await writeFile(compiler, wasm);
+    const module = await WebAssembly.compile(wasm);
+    const node = new LlvmWasmToolchain({ llvmPath: compiler });
+    const browser = new BrowserLlvmWasmToolchain({ loadModule: async () => module });
+    const source = '#include <wicro_newlib_test.h>\n_Static_assert(NEWLIB_VALUE == EXPECTED, "header priority");';
+    for (const toolchain of [node, browser]) {
+      const arm = await toolchain.compileSource(source, 'armv7-m', {}, { defines: ['EXPECTED=11'] });
+      assert.equal(arm.object[0], 0x7f);
+      const override = await toolchain.compileSource(source, 'armv7-m', {}, {
+        defines: ['EXPECTED=42'], includeDirs: ['sdk'], files: { 'sdk/wicro_newlib_test.h': '#define NEWLIB_VALUE 42\n' }
+      });
+      assert.equal(override.object[0], 0x7f);
+      await assert.rejects(toolchain.compileSource(source, 'riscv32', {}, { defines: ['EXPECTED=11'] }), /wicro_newlib_test.h/);
+      await assert.rejects(toolchain.compileSource(source, 'armv7-m', {}, { defines: ['EXPECTED=11'], compilerFlags: ['-nostdinc'] }), /wicro_newlib_test.h/);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('object caches distinguish compiler bundles with different embedded headers', async () => {
+  const original = await readFile(llvmUrl);
+  const first = embedClangResources(original, { 'value.h': '#define VALUE 11\n' });
+  const second = embedClangResources(original, { 'value.h': '#define VALUE 222\n' });
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-resource-cache-'));
+  try {
+    const compiler = join(directory, 'llvm.wasm');
+    const source = '#include <value.h>\nint value = VALUE;';
+    const node = new LlvmWasmToolchain({ llvmPath: compiler });
+    await writeFile(compiler, first);
+    const initial = await node.compileSource(source, 'armv7-m', {}, { cacheDirectory: directory });
+    await writeFile(compiler, second);
+    const updated = await node.compileSource(source, 'armv7-m', {}, { cacheDirectory: directory });
+    assert.equal(updated.cache, 'miss');
+    assert.notDeepEqual(updated.object, initial.object);
+    const objectCache = new Map();
+    const firstModule = await WebAssembly.compile(first);
+    const secondModule = await WebAssembly.compile(second);
+    const browserFirst = new BrowserLlvmWasmToolchain({ loadModule: async () => firstModule, objectCache });
+    const browserSecond = new BrowserLlvmWasmToolchain({ loadModule: async () => secondModule, objectCache });
+    const initialBrowser = await browserFirst.compileSource(source, 'armv7-m');
+    const updatedBrowser = await browserSecond.compileSource(source, 'armv7-m');
+    assert.equal(updatedBrowser.cache, 'miss');
+    assert.notDeepEqual(updatedBrowser.object, initialBrowser.object);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('real Clang and newlib headers compile on Cortex-M55 and Cortex-M85', {
+  skip: (!process.env.WICRO_TEST_NEWLIB_ARCHIVE || !process.env.WICRO_TEST_CLANG_INCLUDE) && 'Set WICRO_TEST_NEWLIB_ARCHIVE and WICRO_TEST_CLANG_INCLUDE'
+}, async () => {
+  const { collectClangResources, loadNewlibHeaders } = await import('../../../scripts/build-llvm-wasm.js');
+  const [clang, newlib] = await Promise.all([
+    collectClangResources(/** @type {string} */ (process.env.WICRO_TEST_CLANG_INCLUDE)),
+    loadNewlibHeaders('', { offline: true, archivePath: process.env.WICRO_TEST_NEWLIB_ARCHIVE })
+  ]);
+  const wasm = embedClangResources(embedClangResources(await readFile(llvmUrl), clang), newlib, newlibResourceSection);
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-real-headers-'));
+  try {
+    const compiler = join(directory, 'llvm.wasm');
+    await writeFile(compiler, wasm);
+    const module = await WebAssembly.compile(wasm);
+    const node = new LlvmWasmToolchain({ llvmPath: compiler });
+    const browser = new BrowserLlvmWasmToolchain({ loadModule: async () => module });
+    const source = '#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <string.h>\n#include <math.h>\n#include <arm_mve.h>\n_Static_assert(sizeof(uint32_t) == 4, "type");\nuint32x4_t add(uint32x4_t a, uint32x4_t b) { return vaddq_u32(a, b); }';
+    for (const toolchain of [node, browser]) {
+      for (const mcpu of ['cortex-m55', 'cortex-m85']) {
+        const result = await toolchain.compileSource(source, 'armv8m-mainline', { mcpu }, {
+          compilerFlags: ['-march=armv8.1-m.main+mve.fp', '-mfloat-abi=hard']
+        });
+        assert.equal(result.object[0], 0x7f);
+      }
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('shared compiler manifest lists targets and matches LLVM cache integrity', async () => {
   const [manifest, wasm] = await Promise.all([

@@ -1,10 +1,11 @@
 import { assemblyPipeline } from './assembly-pipeline.js';
+import { newlibResourceSection, readClangResources, useArmNewlibHeaders } from './clang-resources.js';
 export { elfToEsp8266Bin, validateEsp8266Image } from './esp8266-image.js';
 import { WASI } from 'node:wasi';
-import { closeSync, openSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { closeSync, openSync, rmSync } from 'node:fs';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import {
@@ -34,11 +35,50 @@ export {
 /** @typedef {object} WasiRunResult @property {number} exitCode @property {string} stdout @property {string} stderr */
 /** @typedef {object} BrowserWasi @property {{[key:string]: (...args: any[]) => unknown}} wasiImport @property {(instance: WebAssembly.Instance) => void} initialize */
 
+/** @type {WeakMap<WebAssembly.Module, Map<string, Promise<string>>>} */
+const resourceDirectories = new WeakMap();
+/** @type {Set<string>} */
+const temporaryResourceDirectories = new Set();
+process.once('exit', () => {
+  for (const directory of temporaryResourceDirectories) rmSync(directory, { recursive: true, force: true });
+});
+
+/** @param {WebAssembly.Module} module @param {string} section @param {Record<string,string>} files */
+const materializeResources = (module, section, files) => {
+  let sections = resourceDirectories.get(module);
+  if (!sections) {
+    sections = new Map();
+    resourceDirectories.set(module, sections);
+  }
+  let directory = sections.get(section);
+  if (!directory) {
+    directory = (async () => {
+      const root = await mkdtemp(join(tmpdir(), 'wicro-resources-'));
+      temporaryResourceDirectories.add(root);
+      try {
+        for (const [name, content] of Object.entries(files)) {
+          const destination = join(root, name);
+          await mkdir(dirname(destination), { recursive: true });
+          await writeFile(destination, content);
+        }
+        return root;
+      } catch (error) {
+        await rm(root, { recursive: true, force: true });
+        temporaryResourceDirectories.delete(root);
+        throw error;
+      }
+    })();
+    sections.set(section, directory);
+    directory.catch(() => sections.delete(section));
+  }
+  return directory;
+};
+
 export class NodeWasiRunner {
   /** @param {{stdout?: (text:string)=>void, stderr?: (text:string)=>void}} [callbacks] */
   constructor(callbacks = {}) {
     this.callbacks = callbacks;
-    /** @type {Map<string, WebAssembly.Module>} */
+    /** @type {Map<string, {module:WebAssembly.Module,size:number,mtimeMs:number,ctimeMs:number}>} */
     this.moduleCache = new Map();
   }
 
@@ -53,35 +93,53 @@ export class NodeWasiRunner {
     const stderrPath = join(captureDirectory, 'stderr.txt');
     const stdoutFd = openSync(stdoutPath, 'w+');
     const stderrFd = openSync(stderrPath, 'w+');
+    let fdsOpen = true;
 
-    const wasi = new WASI({
-      version: 'preview1',
-      args: options.args ?? [],
-      env: options.env ?? {},
-      preopens: options.preopens ?? {},
-      returnOnExit: options.returnOnExit ?? true,
-      stdout: stdoutFd,
-      stderr: stderrFd
-    });
+    try {
 
     /** @type {WebAssembly.Module} */
     let module;
     if (typeof wasm === 'string') {
+      const info = await stat(wasm);
       const cached = this.moduleCache.get(wasm);
-      if (cached) {
-        module = cached;
+      if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs && cached.ctimeMs === info.ctimeMs) {
+        module = cached.module;
       } else {
         const bytes = await readFile(wasm);
         const copy = new Uint8Array(bytes.byteLength);
         copy.set(bytes);
         module = await WebAssembly.compile(copy);
-        this.moduleCache.set(wasm, module);
+        this.moduleCache.set(wasm, { module, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs });
       }
     } else {
       const copy = new Uint8Array(wasm.byteLength);
       copy.set(wasm);
       module = await WebAssembly.compile(copy);
     }
+
+    const args = options.args ?? [];
+    const headers = args[0] === 'clang' || args[0] === 'clang++' ? readClangResources(module) : null;
+    const newlib = headers && useArmNewlibHeaders(args) ? readClangResources(module, newlibResourceSection) : null;
+    const preopens = { ...(options.preopens ?? {}) };
+    if (headers) {
+      if ('/wicro-clang' in preopens) throw new Error('The /wicro-clang preopen is reserved for LLVM resources');
+      preopens['/wicro-clang'] = await materializeResources(module, 'clang', Object.fromEntries(
+        Object.entries(headers).map(([name, content]) => [`include/${name}`, content])
+      ));
+    }
+    if (newlib) {
+      if ('/wicro-newlib' in preopens) throw new Error('The /wicro-newlib preopen is reserved for ARM newlib headers');
+      preopens['/wicro-newlib'] = await materializeResources(module, 'newlib', newlib);
+    }
+    const wasi = new WASI({
+      version: 'preview1',
+      args: headers ? [args[0], '-resource-dir=/wicro-clang', ...(newlib ? ['-idirafter', '/wicro-newlib/include'] : []), ...args.slice(1)] : args,
+      env: options.env ?? {},
+      preopens,
+      returnOnExit: options.returnOnExit ?? true,
+      stdout: stdoutFd,
+      stderr: stderrFd
+    });
 
     // Wrap WASI imports in plain JS functions to prevent Node.js V8 FastCallback
     // crashes when uvwasi external-memory accounting triggers GC inside path_open.
@@ -108,13 +166,19 @@ export class NodeWasiRunner {
 
     closeSync(stdoutFd);
     closeSync(stderrFd);
+    fdsOpen = false;
     const [capturedStdout, capturedStderr] = await Promise.all([
       readFile(stdoutPath, 'utf8'),
       readFile(stderrPath, 'utf8')
     ]);
-    await rm(captureDirectory, { recursive: true, force: true });
-
     return { exitCode, stdout: capturedStdout, stderr: capturedStderr };
+    } finally {
+      if (fdsOpen) {
+        closeSync(stdoutFd);
+        closeSync(stderrFd);
+      }
+      await rm(captureDirectory, { recursive: true, force: true });
+    }
   }
 }
 
@@ -125,6 +189,16 @@ export class LlvmWasmToolchain {
     this.llvmPath = options.llvmPath;
     this.linkerPath = options.linkerPath;
     this.runner = options.runner ?? new NodeWasiRunner();
+    /** @type {{size:number,mtimeMs:number,ctimeMs:number,digest:string}|undefined} */
+    this.compilerDigest = undefined;
+  }
+
+  async getCompilerDigest() {
+    const info = await stat(this.llvmPath);
+    if (!this.compilerDigest || this.compilerDigest.size !== info.size || this.compilerDigest.mtimeMs !== info.mtimeMs || this.compilerDigest.ctimeMs !== info.ctimeMs) {
+      this.compilerDigest = { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, digest: createHash('sha256').update(await readFile(this.llvmPath)).digest('hex') };
+    }
+    return this.compilerDigest.digest;
   }
 
   /** @param {string} target @param {{march?:string,mabi?:string,mcpu?:string,mcu?:string}} [targetOptions] */
@@ -226,7 +300,8 @@ export class LlvmWasmToolchain {
         includeDirs: options.includeDirs ?? [],
         compilerFlags: options.compilerFlags ?? [],
         defines: options.defines ?? [],
-        compilerHash: options.compilerHash ?? '32a1fb128050002a4e2c8797c4730fbd08bdb6c6991c204645d92aec85b212d4',
+        compilerHash: options.cacheDirectory ? await this.getCompilerDigest() : options.compilerHash ?? '',
+        requestedCompilerHash: options.compilerHash ?? '',
         compilerVersion: options.compilerVersion ?? '202611141634-v6.0.3',
         files: Object.fromEntries(Object.entries(options.files ?? {}).map(([name, data]) => [name, typeof data === 'string' ? data : createHash('sha256').update(data).digest('hex')]))
       })).digest('hex');

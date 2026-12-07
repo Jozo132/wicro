@@ -1,4 +1,5 @@
 import { assemblyPipeline } from './assembly-pipeline.js';
+import { newlibResourceSection, readClangResources, useArmNewlibHeaders } from './clang-resources.js';
 import { WASI, OpenFile, File, Directory, PreopenDirectory, ConsoleStdout } from '@bjorn3/browser_wasi_shim';
 import { resolveArchitectureTargetArgs } from '../../core/src/platform/architectures.js';
 import { parseClangDiagnostics, parseCodeCompletion, sha256Digest } from './elf-utils.js';
@@ -49,6 +50,27 @@ const hashKey = async (text) => {
   return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
+/** @type {WeakMap<WebAssembly.Module, number>} */
+const compilerIds = new WeakMap();
+let nextCompilerId = 0;
+/** @type {WeakMap<WebAssembly.Module, Map<string, Map<string, any>>>} */
+const resourceMaps = new WeakMap();
+
+/** @param {WebAssembly.Module} module @param {string} section @param {Iterable<[string, Uint8Array|string]>} entries */
+const resourceMap = (module, section, entries) => {
+  let sections = resourceMaps.get(module);
+  if (!sections) {
+    sections = new Map();
+    resourceMaps.set(module, sections);
+  }
+  let files = sections.get(section);
+  if (!files) {
+    files = buildWasiDirectoryMap(entries);
+    sections.set(section, files);
+  }
+  return files;
+};
+
 /**
  * Browser-compatible WASI LLVM/LLD toolchain adapter using `@bjorn3/browser_wasi_shim`.
  * Zero Node.js imports — works identically in browsers, Web Workers, and Node.js.
@@ -83,6 +105,18 @@ export class BrowserLlvmWasmToolchain {
     const tmpDir = new PreopenDirectory('/tmp', tmpFiles);
     /** @type {any[]} */
     const extraPreopens = [];
+    const headers = args[0] === 'clang' || args[0] === 'clang++' ? readClangResources(module) : null;
+    const newlib = headers && useArmNewlibHeaders(args) ? readClangResources(module, newlibResourceSection) : null;
+    if (headers) {
+      if (options.preopens && '/wicro-clang' in options.preopens) throw new Error('The /wicro-clang preopen is reserved for LLVM resources');
+      extraPreopens.push(new PreopenDirectory('/wicro-clang', resourceMap(module, 'clang',
+        Object.entries(headers).map(([name, content]) => [`include/${name}`, content])
+      )));
+    }
+    if (newlib) {
+      if (options.preopens && '/wicro-newlib' in options.preopens) throw new Error('The /wicro-newlib preopen is reserved for ARM newlib headers');
+      extraPreopens.push(new PreopenDirectory('/wicro-newlib', resourceMap(module, 'newlib', Object.entries(newlib))));
+    }
     if (options.preopens && this.resolvePreopen) {
       for (const [virtualPath, hostPath] of Object.entries(options.preopens)) {
         const dirMap = await this.resolvePreopen(virtualPath, hostPath);
@@ -92,7 +126,7 @@ export class BrowserLlvmWasmToolchain {
 
     let stdout = '';
     let stderr = '';
-    const wasi = new WASI(args, [], [
+    const wasi = new WASI(headers ? [args[0], '-resource-dir=/wicro-clang', ...(newlib ? ['-idirafter', '/wicro-newlib/include'] : []), ...args.slice(1)] : args, [], [
       new OpenFile(new File([])),
       ConsoleStdout.lineBuffered((line) => { stdout += `${line}\n`; }),
       ConsoleStdout.lineBuffered((line) => { stderr += `${line}\n`; }),
@@ -115,9 +149,16 @@ export class BrowserLlvmWasmToolchain {
   async compileSource(source, target = 'riscv32', targetOptions = {}, options = {}) {
     const language = options.language ?? 'c';
     const extension = language === 'c++' ? 'cpp' : language === 'assembly' ? 's' : 'c';
+    const module = await this.loadModule();
+    let compilerId = compilerIds.get(module);
+    if (compilerId === undefined) {
+      compilerId = ++nextCompilerId;
+      compilerIds.set(module, compilerId);
+    }
 
     const cacheKey = await hashKey(JSON.stringify({
       source,
+      compilerId,
       target,
       targetOptions,
       language,

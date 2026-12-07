@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { embedClangResources, newlibResourceSection } from '../packages/runtime/src/clang-resources.js';
+import { selectTarGzip } from '../packages/registry/src/sdk-composition.js';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(scriptDir, '..');
@@ -50,6 +52,75 @@ export const sha256File = async (bytesPath) => createHash('sha256').update(await
 
 /** @param {Uint8Array} bytes */
 export const sha256Bytes = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+export const newlibSource = Object.freeze({
+  url: 'https://github.com/ivankravets/pioreg-ci-mirror/releases/download/toolchain-gccarmnoneeabi-linux_x86_64/ced7d9d-toolchain-gccarmnoneeabi-linux_x86_64-1.120301.0.tar.gz',
+  sha256: 'd61c40c097032ea32c2fd1622e0fab72d2a6dc6ec9b69fa451a629eeb17448ed'
+});
+
+/** @param {Uint8Array} archive @returns {Record<string,string>} */
+export const selectNewlibHeaders = (archive) => {
+  if (sha256Bytes(archive) !== newlibSource.sha256) throw new Error('Newlib upstream SHA-256 mismatch');
+  const files = selectTarGzip(archive, [
+    { prefix: 'arm-none-eabi/include/', to: 'include/' },
+    { prefix: 'distro-info/licenses/newlib-4.3.0/', to: 'licenses/' }
+  ]);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const headers = Object.fromEntries(Object.entries(files)
+    .filter(([name]) => !name.startsWith('include/c++/'))
+    .map(([name, bytes]) => [name, decoder.decode(bytes)]));
+  if (!Object.hasOwn(headers, 'include/stdio.h') || !Object.hasOwn(headers, 'include/sys/config.h') || !Object.keys(headers).some((name) => name.startsWith('licenses/'))) {
+    throw new Error('Newlib header or license selection is incomplete');
+  }
+  return headers;
+};
+
+/** @param {string} output @param {{offline:boolean,archivePath?:string}} options */
+export const loadNewlibHeaders = async (output, options) => {
+  const archivePath = options.archivePath ?? join(output, 'upstreams', `${newlibSource.sha256}.tar.gz`);
+  let archive;
+  if (existsSync(archivePath)) {
+    archive = await readFile(archivePath);
+  } else {
+    if (options.offline || options.archivePath) throw new Error(`Newlib upstream archive is unavailable: ${archivePath}`);
+    const response = await fetch(newlibSource.url);
+    if (!response.ok) throw new Error(`Newlib upstream download failed: HTTP ${response.status}. Set WICRO_NEWLIB_ARCHIVE to a copy of the pinned PlatformIO archive.`);
+    archive = Buffer.from(await response.arrayBuffer());
+    if (sha256Bytes(archive) !== newlibSource.sha256) throw new Error('Newlib upstream SHA-256 mismatch');
+    await mkdir(dirname(archivePath), { recursive: true });
+    await writeFile(archivePath, archive);
+  }
+  return selectNewlibHeaders(archive);
+};
+
+/** @param {string} directory @returns {Promise<Record<string,string>>} */
+export const collectClangResources = async (directory) => {
+  /** @type {Record<string,string>} */
+  const headers = {};
+  /** @param {string} relative */
+  const visit = async (relative) => {
+    const entries = await readdir(join(directory, relative), { withFileTypes: true });
+    entries.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
+    for (const entry of entries) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await visit(name);
+      else if (entry.isFile()) headers[name] = await readFile(join(directory, name), 'utf8');
+      else throw new Error(`Unsupported Clang resource entry: ${name}`);
+    }
+  };
+  await visit('');
+  if (!Object.hasOwn(headers, 'stdint.h') || !Object.hasOwn(headers, 'stddef.h')) throw new Error('Clang resource headers are incomplete');
+  return headers;
+};
+
+/** @param {Uint8Array} compiler @param {string} clangDirectory @param {string} output @param {{offline:boolean,archivePath?:string}} options */
+export const bundleCompilerHeaders = async (compiler, clangDirectory, output, options) => {
+  const [clang, newlib] = await Promise.all([
+    collectClangResources(clangDirectory),
+    loadNewlibHeaders(output, options)
+  ]);
+  return embedClangResources(embedClangResources(compiler, clang), newlib, newlibResourceSection);
+};
 
 /**
  * Download and SHA-256 verify prebuilt LLVM WASM artifacts from the pinned release manifest.
@@ -579,9 +650,9 @@ set(CMAKE_EXE_LINKER_FLAGS "--sysroot ${wasiSysroot} -lwasi-emulated-mman -lwasi
   if (result.error || result.status !== 0) throw new Error('WASI llvm-driver build failed.');
 
   const llvmBinary = join(wasiDir, 'bin', 'llvm');
-  if (process.platform === 'win32' && existsSync(`${llvmBinary}.exe`)) return `${llvmBinary}.exe`;
+  if (process.platform === 'win32' && existsSync(`${llvmBinary}.exe`)) return { binary: `${llvmBinary}.exe`, wasiDir };
   if (!existsSync(llvmBinary)) throw new Error(`LLVM WASI build did not produce ${llvmBinary}.`);
-  return llvmBinary;
+  return { binary: llvmBinary, wasiDir };
 };
 
 /** @param {{cmake:string,ninja:string}} tools */
@@ -760,19 +831,26 @@ export const main = async (args = process.argv.slice(2)) => {
     const source = await cloneAndPatchSource(work, manifest, revisions, buildEnv, jobs);
     if (!cmake || !ninja) throw new Error('CMake and Ninja are required to compile LLVM source.');
     if (!clang || !cxx) throw new Error('A native host C/C++ compiler is required to build LLVM TableGen utilities.');
-    const llvmBinary = await compileSource(work, output, manifest, { jobs, llvmTargets, offline: options.offline, force: options.force }, buildEnv, { cmake, ninja, clang, cxx }, wasi);
+    const built = await compileSource(work, output, manifest, { jobs, llvmTargets, offline: options.offline, force: options.force }, buildEnv, { cmake, ninja, clang, cxx }, wasi);
 
     await mkdir(output, { recursive: true });
     const candidate = join(work, 'llvm.wasm');
-    await cp(llvmBinary, candidate);
+    const clangDirectory = join(built.wasiDir, 'lib', 'clang');
+    const versions = (await readdir(clangDirectory, { withFileTypes: true })).filter((entry) => entry.isDirectory());
+    if (versions.length !== 1) throw new Error('Expected exactly one generated Clang resource version');
+    const bundled = await bundleCompilerHeaders(await readFile(built.binary), join(clangDirectory, versions[0].name, 'include'), output,
+      { offline: options.offline, archivePath: process.env.WICRO_NEWLIB_ARCHIVE });
+    await writeFile(candidate, bundled);
     const validation = await validateWasmArtifact(work, manifest);
     if (!validation.valid) {
       console.error(validation.diagnostics.join('\n'));
       return 1;
     }
     if (cache.llvmStatus === 'verified' && !validation.verified) {
+      const candidatePath = join(output, 'llvm-candidate.wasm');
+      await cp(candidate, candidatePath);
       console.error(validation.diagnostics.join('\n'));
-      console.error('The verified llvm.wasm cache was preserved because this replacement is not SHA-256-verified yet. Existing compilation, linking, and firmware tests must pass before publishing it.');
+      console.error(`The verified llvm.wasm cache was preserved. The unverified candidate is at ${candidatePath}; compilation, linking, and firmware tests must pass before publishing it.`);
       return 2;
     }
 

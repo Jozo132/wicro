@@ -2,6 +2,7 @@
 set -euo pipefail
 
 OUTPUT="${1:-$(cd "$(dirname "$0")" && pwd)/cache}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)"
 JOBS="${JOBS:-24}"
 LLVM_TARGETS="${LLVM_TARGETS:-ARM;AVR;RISCV}"
 ESP_WASM_REF="${ESP_WASM_REF:-dceb9e3126898359bff8ab9e44bec5b65d87b5d3}"
@@ -14,6 +15,11 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$OUTPUT"
+OUTPUT="$(cd "$OUTPUT" && pwd)"
+if [[ -e "$OUTPUT/llvm.wasm" ]]; then
+  printf 'Refusing to overwrite %s; choose a different output directory.\n' "$OUTPUT/llvm.wasm" >&2
+  exit 1
+fi
 git clone https://github.com/lemio/esp-wasm.git "$WORK/esp-wasm"
 git -C "$WORK/esp-wasm" checkout "$ESP_WASM_REF"
 cd "$WORK/esp-wasm/toolchain"
@@ -57,3 +63,18 @@ esac
 LLVM_TARGETS="$LLVM_TARGETS" LLVM_REF="$LLVM_REF" JOBS="$JOBS" \
   CC="${HOST_CC:-cc}" CXX="${HOST_CXX:-c++}" WASI_SDK="$PWD/out/wasi-sdk" \
   ./build-llvm.sh "$OUTPUT"
+
+node --input-type=module - "$SCRIPT_DIR/build-llvm-wasm.js" "$OUTPUT" <<'NODE'
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { bundleCompilerHeaders } = await import(pathToFileURL(process.argv[2]).href);
+const output = process.argv[3];
+const compiler = join(output, 'llvm.wasm');
+const bundled = await bundleCompilerHeaders(await readFile(compiler), join(output, 'clang-resource', 'include'), output, {
+  offline: process.env.WICRO_OFFLINE === '1',
+  archivePath: process.env.WICRO_NEWLIB_ARCHIVE
+});
+await writeFile(compiler, bundled);
+NODE

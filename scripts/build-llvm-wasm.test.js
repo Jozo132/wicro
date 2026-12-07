@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import {
   buildDefaults,
+  collectClangResources,
   downloadPrebuiltCompilerArtifacts,
   findWindowsSdk,
+  loadNewlibHeaders,
   parseVsDevShellOutput,
+  selectNewlibHeaders,
   toGitBashPath,
   verifyWasiSdk,
   validateWasmArtifact,
@@ -18,6 +23,59 @@ import {
 } from './build-llvm-wasm.js';
 
 const manifest = JSON.parse(await readFile(new URL('../toolchain/llvm-wasm/manifest.json', import.meta.url), 'utf8'));
+
+test('legacy builder preserves an existing compiler artifact', { skip: process.platform === 'win32' }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-existing-compiler-'));
+  try {
+    const compiler = join(directory, 'llvm.wasm');
+    await writeFile(compiler, 'existing compiler');
+    const result = spawnSync('bash', [fileURLToPath(new URL('../toolchain/llvm-wasm/build-common.sh', import.meta.url)), directory], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Refusing to overwrite/);
+    assert.equal(await readFile(compiler, 'utf8'), 'existing compiler');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('newlib header selection rejects unverified archives', () => {
+  assert.throws(() => selectNewlibHeaders(new Uint8Array()), /SHA-256 mismatch/);
+});
+
+test('newlib offline builds reject missing cached archives', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-newlib-offline-'));
+  try {
+    await assert.rejects(loadNewlibHeaders(directory, { offline: true }), /archive is unavailable/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('pinned newlib archive supplies C headers and licenses without binaries', {
+  skip: !process.env.WICRO_TEST_NEWLIB_ARCHIVE && 'Set WICRO_TEST_NEWLIB_ARCHIVE'
+}, async () => {
+  const headers = await loadNewlibHeaders('', { offline: true, archivePath: process.env.WICRO_TEST_NEWLIB_ARCHIVE });
+  assert.ok(headers['include/stdio.h']);
+  assert.ok(headers['include/sys/config.h']);
+  assert.ok(headers['licenses/COPYING.NEWLIB']);
+  assert.equal(Object.keys(headers).some((name) => name.startsWith('include/c++/') || name.endsWith('.a')), false);
+});
+
+test('Clang resource collection preserves generated headers and checks completeness', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-clang-headers-'));
+  try {
+    await writeFile(join(directory, 'stdint.h'), 'stdint');
+    await assert.rejects(collectClangResources(directory), /incomplete/);
+    await writeFile(join(directory, 'stddef.h'), 'stddef');
+    await mkdir(join(directory, 'nested'));
+    await writeFile(join(directory, 'nested', 'intrinsic.h'), 'intrinsic');
+    assert.deepEqual(await collectClangResources(directory), {
+      'nested/intrinsic.h': 'intrinsic', 'stddef.h': 'stddef', 'stdint.h': 'stdint'
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('pinned LLVM source revisions and targets remain reproducible', () => {
   assert.equal(buildDefaults.espWasmRef, 'dceb9e3126898359bff8ab9e44bec5b65d87b5d3');
