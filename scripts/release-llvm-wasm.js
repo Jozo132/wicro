@@ -265,6 +265,17 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
   };
   delete artifacts.clang.notices;
   delete artifacts.clang.licenseFile;
+  delete artifacts.clang.wasiSource;
+  const wasiSourcePath = resolve(sourceCache, 'wasi-libc-source.tar.gz');
+  if (existsSync(wasiSourcePath)) {
+    const source = readFileSync(wasiSourcePath);
+    artifacts.clang.wasiSource = {
+      filename: 'wasi-libc-source.tar.gz',
+      url: `${baseUrl}/wasi-libc-source.tar.gz`,
+      sha256: createHash('sha256').update(source).digest('hex'),
+      size: source.length
+    };
+  }
   const licensePath = resolve(sourceCache, 'llvm-license.txt');
   if (existsSync(licensePath)) {
     const license = readFileSync(licensePath);
@@ -322,7 +333,8 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
   manifest.license = [
     '(Apache-2.0 WITH LLVM-exception)',
     ...(ld?.valid ? ['GPL-3.0-or-later'] : []),
-    ...(isRecord(artifacts.clang.notices) ? ['LicenseRef-Newlib'] : [])
+    ...(isRecord(artifacts.clang.notices) ? ['LicenseRef-Newlib'] : []),
+    ...(isRecord(artifacts.clang.wasiSource) ? ['LicenseRef-WasiLibc'] : [])
   ].join(' AND ');
 
   manifest.tools = {
@@ -361,6 +373,9 @@ export const generateReleaseNotes = (manifest, version, repo, tag) => {
     if (name === 'clang' && isRecord(artifact.licenseFile)) {
       lines.push(`- LLVM license: ${String(artifact.licenseFile.url)} (SHA-256 \`${String(artifact.licenseFile.sha256)}\`)`);
     }
+    if (name === 'clang' && isRecord(artifact.wasiSource)) {
+      lines.push(`- WASI libc source and notices: ${String(artifact.wasiSource.url)} (SHA-256 \`${String(artifact.wasiSource.sha256)}\`)`);
+    }
     if (name === 'clang' && isRecord(artifact.notices)) {
       lines.push(`- Bundled newlib header license notices: ${String(artifact.notices.url)} (SHA-256 \`${String(artifact.notices.sha256)}\`)`);
     }
@@ -393,6 +408,11 @@ export const generateSha256Sums = (manifest) => {
       if (!/^[a-f0-9]{64}$/.test(licenseHash) || artifact.licenseFile.filename !== 'llvm-license.txt') throw new Error('Invalid LLVM license metadata.');
       lines.push(`${licenseHash}  llvm-license.txt`);
     }
+    if (name === 'clang' && isRecord(artifact.wasiSource)) {
+      const sourceHash = String(artifact.wasiSource.sha256);
+      if (!/^[a-f0-9]{64}$/.test(sourceHash) || artifact.wasiSource.filename !== 'wasi-libc-source.tar.gz') throw new Error('Invalid WASI libc source metadata.');
+      lines.push(`${sourceHash}  wasi-libc-source.tar.gz`);
+    }
     if (name === 'clang' && isRecord(artifact.notices)) {
       const noticeHash = String(artifact.notices.sha256);
       if (!/^[a-f0-9]{64}$/.test(noticeHash) || artifact.notices.filename !== 'newlib-licenses.tar.gz') throw new Error('Invalid newlib notice metadata.');
@@ -419,6 +439,11 @@ export const releaseDistributionAssets = (manifest, requireSource = false) => {
       const license = artifact.licenseFile;
       if (license.filename !== 'llvm-license.txt' || typeof license.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(license.sha256) || typeof license.size !== 'number' || license.size < 1) throw new Error('Invalid LLVM license metadata.');
       result.push(license);
+    }
+    if (name === 'clang' && isRecord(artifact.wasiSource)) {
+      const source = artifact.wasiSource;
+      if (source.filename !== 'wasi-libc-source.tar.gz' || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(source.sha256) || typeof source.size !== 'number' || source.size < 1) throw new Error('Invalid WASI libc source metadata.');
+      result.push(source);
     }
     if (name === 'clang' && isRecord(artifact.notices)) {
       const notices = artifact.notices;
@@ -582,7 +607,7 @@ export const publishPreparedRelease = async (options) => {
   if (!tag) throw new Error('Prepared manifest has no release tag.');
   const releaseCache = options.cache ?? cacheDir;
   const releaseAssets = releaseDistributionAssets(options.manifest, true);
-  const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz' || artifact.filename === 'llvm-license.txt');
+  const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz' || artifact.filename === 'llvm-license.txt' || artifact.filename === 'wasi-libc-source.tar.gz');
   for (const asset of supplementaryAssets) {
     const bytes = await readFile(resolve(releaseCache, String(asset.filename)));
     if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error(`${String(asset.filename)} differs from the staged release plan.`);

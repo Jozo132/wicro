@@ -186,22 +186,25 @@ test('release metadata records GNU linker source and license', async () => {
     await writeFile(join(root, 'ld-source.tar.gz'), 'source archive');
     await writeFile(join(root, 'newlib-licenses.tar.gz'), 'license notices');
     await writeFile(join(root, 'llvm-license.txt'), 'LLVM license');
+    await writeFile(join(root, 'wasi-libc-source.tar.gz'), 'WASI libc source');
     const local = await inspectLocalArtifacts(root, existingManifest);
     const manifest = generateManifest(existingManifest, '1.0.1', 'Jozo132/wicro', 'llvm-wasm-v1.0.1', local, 'none', root);
     const artifacts = /** @type {Record<string,Record<string,any>>} */ (manifest.artifacts);
     assert.equal(artifacts.ld.license, 'GPL-3.0-or-later');
-    assert.equal(manifest.license, '(Apache-2.0 WITH LLVM-exception) AND GPL-3.0-or-later AND LicenseRef-Newlib');
+    assert.equal(manifest.license, '(Apache-2.0 WITH LLVM-exception) AND GPL-3.0-or-later AND LicenseRef-Newlib AND LicenseRef-WasiLibc');
     assert.equal(artifacts.clang.licenseFile.sha256, createHash('sha256').update('LLVM license').digest('hex'));
+    assert.equal(artifacts.clang.wasiSource.sha256, createHash('sha256').update('WASI libc source').digest('hex'));
     assert.equal(artifacts.ld.source.filename, 'ld-source.tar.gz');
     assert.equal(artifacts.ld.source.sha256, createHash('sha256').update('source archive').digest('hex'));
     assert.equal(artifacts.clang.notices.sha256, createHash('sha256').update('license notices').digest('hex'));
     assert.match(generateSha256Sums(manifest), /  newlib-licenses\.tar\.gz\n/);
     assert.match(generateSha256Sums(manifest), /  llvm-license\.txt\n/);
+    assert.match(generateSha256Sums(manifest), /  wasi-libc-source\.tar\.gz\n/);
     assert.match(generateSha256Sums(manifest), /  ld-source\.tar\.gz\n$/);
     assert.equal(validateManifest(manifest).valid, true);
-    assert.equal(releaseDistributionAssets(manifest).length, 5);
+    assert.equal(releaseDistributionAssets(manifest).length, 6);
     delete artifacts.ld.source;
-    assert.equal(releaseDistributionAssets(manifest).length, 4);
+    assert.equal(releaseDistributionAssets(manifest).length, 5);
     assert.throws(() => releaseDistributionAssets(manifest, true), /requires a verified/);
   } finally {
     await rm(root, { recursive: true, force: true });
