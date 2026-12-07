@@ -135,6 +135,7 @@ test('manifest generation pins URLs, hashes and sizes', async () => {
   assert.match(String(artifacts.clang.url), /releases\/download\/llvm-wasm-v1\.0\.0\/llvm\.wasm$/);
   assert.match(integrity['llvm.wasm'], /^[a-f0-9]{64}$/);
   assert.equal(release.tag, 'llvm-wasm-v1.0.0');
+  assert.equal(/** @type {Record<string,unknown>} */ (manifest.provenance).reproducible, false);
   const entryPoints = /** @type {Record<string,unknown>} */ (manifest.entryPoints);
   assert.deepEqual(entryPoints.separateRequired, [
     'clangd', 'clang-tidy', 'clang-format', 'llvm-ar', 'llvm-objcopy',

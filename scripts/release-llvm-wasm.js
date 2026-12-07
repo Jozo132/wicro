@@ -305,7 +305,7 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
     ...existingProvenance,
     buildPlatform: process.platform,
     buildArchitecture: process.arch,
-    reproducible: true
+    reproducible: false
   };
   return manifest;
 };
