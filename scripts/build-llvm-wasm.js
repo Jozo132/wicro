@@ -596,7 +596,7 @@ set(CMAKE_RANLIB "${wasiRanlib}")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(CMAKE_C_FLAGS "--sysroot ${wasiSysroot} -mcpu=lime1 ${flags}")
 set(CMAKE_CXX_FLAGS "--sysroot ${wasiSysroot} -mcpu=lime1 ${flags}")
-set(CMAKE_EXE_LINKER_FLAGS "--sysroot ${wasiSysroot} -lwasi-emulated-mman -lwasi-emulated-signal -lwasi-emulated-process-clocks -Wl,--initial-memory=33554432 -Wl,--extra-features=bulk-memory -Wl,--extra-features=sign-ext -Wl,--extra-features=mutable-globals -Wl,--extra-features=multivalue -Wl,--extra-features=reference-types -Wl,--extra-features=nontrapping-fptoint -Wl,--max-memory=4294967296 -Wl,-z,stack-size=8388608,--stack-first -Wl,--strip-all")
+set(CMAKE_EXE_LINKER_FLAGS "--no-wasm-opt --sysroot ${wasiSysroot} -lwasi-emulated-mman -lwasi-emulated-signal -lwasi-emulated-process-clocks -Wl,--initial-memory=33554432 -Wl,--extra-features=bulk-memory -Wl,--extra-features=sign-ext -Wl,--extra-features=mutable-globals -Wl,--extra-features=multivalue -Wl,--extra-features=reference-types -Wl,--extra-features=nontrapping-fptoint -Wl,--max-memory=4294967296 -Wl,-z,stack-size=8388608,--stack-first -Wl,--strip-all")
 `;
   await writeFile(toolchainFile, toolchain);
 
@@ -617,6 +617,7 @@ set(CMAKE_EXE_LINKER_FLAGS "--sysroot ${wasiSysroot} -lwasi-emulated-mman -lwasi
     '-DLLVM_ENABLE_PIC=OFF',
     '-DLLVM_BUILD_STATIC=ON',
     '-DLLVM_ENABLE_THREADS=OFF',
+    '-DHAVE_LIBPTHREAD=OFF',
     '-DLLVM_BUILD_RUNTIME=OFF',
     '-DLLVM_BUILD_TOOLS=OFF',
     '-DLLVM_INCLUDE_UTILS=OFF',
