@@ -146,8 +146,10 @@ test('source-built compiler candidate supplies real ARM headers in Node and brow
       });
       assert.equal(result.object[0], 0x7f);
     }
-    const riscv = await toolchain.compileSource('int value(void) { return 7; }', 'riscv32');
-    assert.equal(riscv.object[0], 0x7f);
+    for (const target of ['armv6m', 'avr', 'riscv32', 'riscv64', 'xtensa']) {
+      const result = await toolchain.compileSource('int value(void) { return 7; }', target);
+      assert.equal(result.object[0], 0x7f);
+    }
     await assert.rejects(toolchain.compileSource(source, 'armv8m-mainline', { mcpu: 'cortex-m55' }, { compilerFlags: ['-nostdinc'] }), /stdint.h/);
   }
 });
