@@ -600,12 +600,13 @@ export const synchronizeRepositoryManifests = async (manifest) => {
 /** @param {string} path @returns {Promise<Record<string,unknown>>} */
 const readJsonIfPresent = async (path) => /** @type {Record<string,unknown>} */ (existsSync(path) ? JSON.parse(await readFile(path, 'utf8')) : {});
 
-/** @param {{repo:string,manifest:Record<string,unknown>,local:Awaited<ReturnType<typeof inspectLocalArtifacts>>,verbose:boolean,cache?:string}} options */
+/** @param {{repo:string,manifest:Record<string,unknown>,local:Awaited<ReturnType<typeof inspectLocalArtifacts>>,verbose:boolean,cache?:string,planDir?:string}} options */
 export const publishPreparedRelease = async (options) => {
   const release = isRecord(options.manifest.release) ? options.manifest.release : null;
   const tag = release && typeof release.tag === 'string' ? release.tag : null;
   if (!tag) throw new Error('Prepared manifest has no release tag.');
   const releaseCache = options.cache ?? cacheDir;
+  const planDir = options.planDir ?? releasePlanDir;
   const releaseAssets = releaseDistributionAssets(options.manifest, true);
   const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz' || artifact.filename === 'llvm-license.txt' || artifact.filename === 'wasi-libc-source.tar.gz');
   for (const asset of supplementaryAssets) {
@@ -684,11 +685,11 @@ export const publishPreparedRelease = async (options) => {
 
     const published = await verifyPublishedRelease(options.repo, tag, options.manifest);
     draft.changedFiles = await synchronizeRepositoryManifests(options.manifest);
-    await atomicWriteJson(resolve(releasePlanDir, 'draft.json'), { draftId, tag, publishedUrl: published.url, publishedAt: new Date().toISOString(), assets: published.assets });
+    await atomicWriteJson(resolve(planDir, 'draft.json'), { draftId, tag, publishedUrl: published.url, publishedAt: new Date().toISOString(), assets: published.assets });
     return { url: published.url, tag, assets: published.assets, changedFiles: draft.changedFiles };
   } catch (error) {
     if (draft.url) {
-      await atomicWriteJson(resolve(releasePlanDir, 'draft.json'), { draftId: draft.id, tag, draftUrl: draft.url, recovery: `gh release view ${tag} --repo ${options.repo}` }).catch(() => {});
+      await atomicWriteJson(resolve(planDir, 'draft.json'), { draftId: draft.id, tag, draftUrl: draft.url, recovery: `gh release view ${tag} --repo ${options.repo}` }).catch(() => {});
     }
     throw error;
   } finally {
@@ -805,7 +806,7 @@ export const atomicWriteJson = async (path, value) => atomicWriteText(path, `${J
 /** @param {unknown} value */
 export const parseArgs = (value) => {
   const argv = Array.isArray(value) ? value : [];
-  const options = { command: argv[0] ?? 'status', json: false, verbose: false, version: null, bump: null, tag: null, repo: DEFAULT_REPO, compression: 'none', authorization: null, cache: cacheDir };
+  const options = { command: argv[0] ?? 'status', json: false, verbose: false, version: null, bump: null, tag: null, repo: DEFAULT_REPO, compression: 'none', authorization: null, cache: cacheDir, planDir: releasePlanDir };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--json') options.json = true;
@@ -815,10 +816,11 @@ export const parseArgs = (value) => {
     else if (arg?.startsWith('--repo=')) options.repo = arg.slice('--repo='.length);
     else if (arg?.startsWith('--compression=')) options.compression = arg.slice('--compression='.length);
     else if (arg?.startsWith('--cache=')) options.cache = resolve(arg.slice('--cache='.length));
+    else if (arg?.startsWith('--plan-dir=')) options.planDir = resolve(arg.slice('--plan-dir='.length));
     else if (arg?.startsWith('--publish-authorization=')) options.authorization = arg.slice('--publish-authorization='.length);
     else if (arg?.startsWith('--version=')) options.version = arg.slice('--version='.length);
   }
-  return /** @type {{command:string,json:boolean,verbose:boolean,version:string|null,bump:string|null,tag:string|null,repo:string,compression:string,authorization:string|null,cache:string}} */ (options);
+  return /** @type {{command:string,json:boolean,verbose:boolean,version:string|null,bump:string|null,tag:string|null,repo:string,compression:string,authorization:string|null,cache:string,planDir:string}} */ (options);
 };
 
 /** @returns {Promise<Record<string,unknown>>} */
@@ -834,7 +836,7 @@ const writeOutput = (text, json) => {
 export const main = async (argv = process.argv.slice(2)) => {
   const options = parseArgs(argv);
   if (argv.includes('--help') || argv.includes('-h')) {
-    process.stdout.write(`Usage: node scripts/release-llvm-wasm.js <status|prepare|dry-run|publish|verify> [options]\n\nOptions:\n  --json                 Emit machine-readable JSON\n  --verbose              Include diagnostics and detailed asset data\n  --version=X.Y.Z        Use an exact distribution version\n  --bump=patch|minor|major\n  --tag=llvm-wasm-vX.Y.Z\n  --repo=owner/repo\n  --cache=PATH            Use isolated compiler and linker candidates\n  --compression=none|br|gzip\n  --publish-authorization=I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE\n`);
+    process.stdout.write(`Usage: node scripts/release-llvm-wasm.js <status|prepare|dry-run|publish|verify> [options]\n\nOptions:\n  --json                 Emit machine-readable JSON\n  --verbose              Include diagnostics and detailed asset data\n  --version=X.Y.Z        Use an exact distribution version\n  --bump=patch|minor|major\n  --tag=llvm-wasm-vX.Y.Z\n  --repo=owner/repo\n  --cache=PATH           Use isolated compiler and linker candidates\n  --plan-dir=PATH        Use an isolated release plan directory\n  --compression=none|br|gzip\n  --publish-authorization=I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE\n`);
     return 0;
   }
 
@@ -866,6 +868,7 @@ export const main = async (argv = process.argv.slice(2)) => {
 
   const existingManifest = await getExistingManifest();
   const local = await inspectLocalArtifacts(options.cache, existingManifest);
+  const planPath = resolve(options.planDir, 'plan.json');
 
   if (options.command === 'status') {
     const output = {
@@ -908,7 +911,7 @@ export const main = async (argv = process.argv.slice(2)) => {
     const manifestValidation = validateManifest(manifest);
     if (!manifestValidation.valid) throw new Error(`Generated manifest is invalid: ${manifestValidation.diagnostics.join(' ')}`);
     if (options.command === 'prepare') {
-      await stageReleasePlan(manifest, releasePlanDir);
+      await stageReleasePlan(manifest, options.planDir);
     }
     const plan = {
       repository: options.repo,
@@ -934,7 +937,7 @@ export const main = async (argv = process.argv.slice(2)) => {
         if (isRecord(artifact)) process.stdout.write(`- ${name}: ${String(artifact.url)} (${String(artifact.size)} bytes)\n`);
       }
       process.stdout.write(`\nGit operations:\n- ${plan.gitOperations.join('\n- ')}\n`);
-      if (options.command === 'prepare') process.stdout.write(`\nStaged plan: ${releasePlanPath}\nRelease notes: ${releaseNotesPath}\n`);
+      if (options.command === 'prepare') process.stdout.write(`\nStaged plan: ${planPath}\nRelease notes: ${resolve(options.planDir, 'RELEASE_NOTES.md')}\n`);
     }
     return 0;
   }
@@ -943,8 +946,8 @@ export const main = async (argv = process.argv.slice(2)) => {
     if (options.authorization !== 'I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE') {
       throw new Error("Publish requires --publish-authorization=I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE and an existing staged plan.");
     }
-    if (!existsSync(releasePlanPath)) throw new Error(`No staged release plan exists at ${releasePlanPath}. Run 'npm run release:llvm:prepare' first.`);
-    const planManifest = /** @type {Record<string,unknown>} */ (JSON.parse(await readFile(releasePlanPath, 'utf8')));
+    if (!existsSync(planPath)) throw new Error(`No staged release plan exists at ${planPath}. Run 'npm run release:llvm:prepare' first.`);
+    const planManifest = /** @type {Record<string,unknown>} */ (JSON.parse(await readFile(planPath, 'utf8')));
     const planValidation = validateManifest(planManifest);
     if (!planValidation.valid) throw new Error(`Staged manifest is invalid: ${planValidation.diagnostics.join(' ')}`);
     const planRelease = /** @type {Record<string,unknown>|null} */ (isRecord(planManifest.release) ? planManifest.release : null);
@@ -957,14 +960,14 @@ export const main = async (argv = process.argv.slice(2)) => {
       throw new Error(`Remote conflict detected: ${publishedConflict.state} tag '${publishedConflict.tag}' already exists. No assets were uploaded.`);
     }
 
-    const result = await publishPreparedRelease({ repo: options.repo, manifest: planManifest, local, verbose: options.verbose, cache: options.cache });
+    const result = await publishPreparedRelease({ repo: options.repo, manifest: planManifest, local, verbose: options.verbose, cache: options.cache, planDir: options.planDir });
     if (options.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else process.stdout.write(`Published ${proposedTag}: ${result.url}\nVerified ${result.assets.length} asset(s).\nUpdated ${result.changedFiles.length} repository manifest file(s).\n`);
     return 0;
   }
   if (options.command === 'verify') {
-    if (!existsSync(releasePlanPath)) throw new Error(`No staged release plan exists at ${releasePlanPath}. Run 'npm run release:llvm:prepare' first.`);
-    const planManifest = /** @type {Record<string,unknown>} */ (JSON.parse(await readFile(releasePlanPath, 'utf8')));
+    if (!existsSync(planPath)) throw new Error(`No staged release plan exists at ${planPath}. Run 'npm run release:llvm:prepare' first.`);
+    const planManifest = /** @type {Record<string,unknown>} */ (JSON.parse(await readFile(planPath, 'utf8')));
     const planRelease = /** @type {Record<string,unknown>|null} */ (isRecord(planManifest.release) ? planManifest.release : null);
     const plannedTag = planRelease && typeof planRelease.tag === 'string' ? planRelease.tag : null;
     if (!plannedTag) throw new Error('Staged manifest has no release tag.');

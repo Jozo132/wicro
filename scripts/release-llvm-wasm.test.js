@@ -30,6 +30,7 @@ test('first LLVM WASM release proposes 1.0.0', () => {
 test('release commands accept an isolated candidate cache', () => {
   const directory = join(tmpdir(), 'wicro-release-candidate');
   assert.equal(parseArgs(['prepare', `--cache=${directory}`]).cache, directory);
+  assert.equal(parseArgs(['prepare', `--plan-dir=${directory}`]).planDir, directory);
 });
 
 test('patch minor and major bumps use semantic versions', () => {
