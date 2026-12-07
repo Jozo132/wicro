@@ -178,17 +178,21 @@ test('release metadata records GNU linker source and license', async () => {
     await writeFile(join(root, 'llvm.wasm'), wasm);
     await writeFile(join(root, 'ld.wasm'), wasm);
     await writeFile(join(root, 'ld-source.tar.gz'), 'source archive');
+    await writeFile(join(root, 'newlib-licenses.tar.gz'), 'license notices');
     const local = await inspectLocalArtifacts(root, existingManifest);
     const manifest = generateManifest(existingManifest, '1.0.1', 'Jozo132/wicro', 'llvm-wasm-v1.0.1', local, 'none', root);
     const artifacts = /** @type {Record<string,Record<string,any>>} */ (manifest.artifacts);
     assert.equal(artifacts.ld.license, 'GPL-3.0-or-later');
+    assert.equal(manifest.license, '(Apache-2.0 WITH LLVM-exception) AND GPL-3.0-or-later AND LicenseRef-Newlib');
     assert.equal(artifacts.ld.source.filename, 'ld-source.tar.gz');
     assert.equal(artifacts.ld.source.sha256, createHash('sha256').update('source archive').digest('hex'));
+    assert.equal(artifacts.clang.notices.sha256, createHash('sha256').update('license notices').digest('hex'));
+    assert.match(generateSha256Sums(manifest), /  newlib-licenses\.tar\.gz\n/);
     assert.match(generateSha256Sums(manifest), /  ld-source\.tar\.gz\n$/);
     assert.equal(validateManifest(manifest).valid, true);
-    assert.equal(releaseDistributionAssets(manifest).length, 3);
+    assert.equal(releaseDistributionAssets(manifest).length, 4);
     delete artifacts.ld.source;
-    assert.equal(releaseDistributionAssets(manifest).length, 2);
+    assert.equal(releaseDistributionAssets(manifest).length, 3);
     assert.throws(() => releaseDistributionAssets(manifest, true), /requires a verified/);
   } finally {
     await rm(root, { recursive: true, force: true });

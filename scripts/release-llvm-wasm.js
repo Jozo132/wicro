@@ -263,6 +263,17 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
     compression: clangEncoded ? (compression === 'br' ? 'br' : 'gzip') : null,
     mirrors: []
   };
+  delete artifacts.clang.notices;
+  const noticesPath = resolve(sourceCache, 'newlib-licenses.tar.gz');
+  if (existsSync(noticesPath)) {
+    const notices = readFileSync(noticesPath);
+    artifacts.clang.notices = {
+      filename: 'newlib-licenses.tar.gz',
+      url: `${baseUrl}/newlib-licenses.tar.gz`,
+      sha256: createHash('sha256').update(notices).digest('hex'),
+      size: notices.length
+    };
+  }
   if (ld?.valid && ld.sha256) {
     let ldEncoded = null;
     if (compression === 'br') ldEncoded = brotliCompressSync(readFileSync(resolve(sourceCache, 'ld.wasm')));
@@ -297,6 +308,12 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
     delete artifacts.ld;
   }
 
+  manifest.license = [
+    '(Apache-2.0 WITH LLVM-exception)',
+    ...(ld?.valid ? ['GPL-3.0-or-later'] : []),
+    ...(isRecord(artifacts.clang.notices) ? ['LicenseRef-Newlib'] : [])
+  ].join(' AND ');
+
   manifest.tools = {
     clang: { url: 'llvm.wasm', argv0: 'clang' },
     ...(ld?.valid ? { ld: { url: 'ld.wasm', argv0: 'ld' } } : {})
@@ -330,6 +347,9 @@ export const generateReleaseNotes = (manifest, version, repo, tag) => {
     const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
     if (!artifact) continue;
     lines.push(`- \`${String(artifact.filename)}\`: ${String(artifact.size)} bytes, SHA-256 \`${String(artifact.uncompressedSha256)}\``);
+    if (name === 'clang' && isRecord(artifact.notices)) {
+      lines.push(`- Bundled newlib header license notices: ${String(artifact.notices.url)} (SHA-256 \`${String(artifact.notices.sha256)}\`)`);
+    }
     if (name === 'ld' && isRecord(artifact.source)) {
       lines.push(`- GNU ld license: \`${String(artifact.license)}\`; corresponding source: ${String(artifact.source.url)} (SHA-256 \`${String(artifact.source.sha256)}\`)`);
     }
@@ -354,6 +374,11 @@ export const generateSha256Sums = (manifest) => {
     if (!/^[a-f0-9]{64}$/.test(uncompressedHash)) throw new Error(`Invalid uncompressed SHA-256 for ${filename}.`);
     lines.push(`${distributionHash}  ${distributionFilename}`);
     if (distributionFilename !== filename) lines.push(`${uncompressedHash}  ${filename}`);
+    if (name === 'clang' && isRecord(artifact.notices)) {
+      const noticeHash = String(artifact.notices.sha256);
+      if (!/^[a-f0-9]{64}$/.test(noticeHash) || artifact.notices.filename !== 'newlib-licenses.tar.gz') throw new Error('Invalid newlib notice metadata.');
+      lines.push(`${noticeHash}  newlib-licenses.tar.gz`);
+    }
     if (name === 'ld' && isRecord(artifact.source)) {
       const sourceHash = String(artifact.source.sha256);
       if (!/^[a-f0-9]{64}$/.test(sourceHash) || artifact.source.filename !== 'ld-source.tar.gz') throw new Error('Invalid GNU ld source metadata.');
@@ -371,6 +396,11 @@ export const releaseDistributionAssets = (manifest, requireSource = false) => {
     const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
     if (!artifact) continue;
     result.push(artifact);
+    if (name === 'clang' && isRecord(artifact.notices)) {
+      const notices = artifact.notices;
+      if (notices.filename !== 'newlib-licenses.tar.gz' || typeof notices.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(notices.sha256) || typeof notices.size !== 'number' || notices.size < 1) throw new Error('Invalid newlib notice metadata.');
+      result.push(notices);
+    }
     if (name === 'ld') {
       const source = isRecord(artifact.source) ? artifact.source : null;
       if (!source && !requireSource) continue;
@@ -527,10 +557,10 @@ export const publishPreparedRelease = async (options) => {
   const tag = release && typeof release.tag === 'string' ? release.tag : null;
   if (!tag) throw new Error('Prepared manifest has no release tag.');
   const releaseAssets = releaseDistributionAssets(options.manifest, true);
-  const source = releaseAssets.find((artifact) => artifact.filename === 'ld-source.tar.gz');
-  if (source) {
-    const bytes = await readFile(resolve(cacheDir, 'ld-source.tar.gz'));
-    if (bytes.length !== source.size || createHash('sha256').update(bytes).digest('hex') !== source.sha256) throw new Error('GNU ld source archive differs from the staged release plan.');
+  const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz');
+  for (const asset of supplementaryAssets) {
+    const bytes = await readFile(resolve(cacheDir, String(asset.filename)));
+    if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error(`${String(asset.filename)} differs from the staged release plan.`);
   }
   const work = await mkdtemp(join(tmpdir(), 'wicro-llvm-release-'));
   /** @type {{id:number,url:string,assets:string[],changedFiles:string[]}} */
@@ -570,10 +600,11 @@ export const publishPreparedRelease = async (options) => {
       else await writeFile(distributionPath, raw);
       uploadPaths.push(distributionPath);
     }
-    if (source) {
-      const sourcePath = resolve(work, 'ld-source.tar.gz');
-      await writeFile(sourcePath, await readFile(resolve(cacheDir, 'ld-source.tar.gz')));
-      uploadPaths.push(sourcePath);
+    for (const asset of supplementaryAssets) {
+      const filename = String(asset.filename);
+      const assetPath = resolve(work, filename);
+      await writeFile(assetPath, await readFile(resolve(cacheDir, filename)));
+      uploadPaths.push(assetPath);
     }
     await atomicWriteJson(resolve(work, 'manifest.json'), options.manifest);
     await writeFile(resolve(work, 'SHA256SUMS'), generateSha256Sums(options.manifest), 'utf8');
