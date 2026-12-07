@@ -129,6 +129,29 @@ test('real Clang and newlib headers compile on Cortex-M55 and Cortex-M85', {
   }
 });
 
+test('source-built compiler candidate supplies real ARM headers in Node and browser', {
+  skip: !process.env.WICRO_TEST_LLVM_CANDIDATE && 'Set WICRO_TEST_LLVM_CANDIDATE'
+}, async () => {
+  const compiler = /** @type {string} */ (process.env.WICRO_TEST_LLVM_CANDIDATE);
+  const module = await WebAssembly.compile(await readFile(compiler));
+  assert.ok(readClangResources(module)?.['stdint.h']);
+  assert.ok(readClangResources(module, newlibResourceSection)?.['include/stdio.h']);
+  const node = new LlvmWasmToolchain({ llvmPath: compiler });
+  const browser = new BrowserLlvmWasmToolchain({ loadModule: async () => module });
+  const source = '#include <stdint.h>\n#include <stdio.h>\n#include <arm_mve.h>\nuint32x4_t add(uint32x4_t a, uint32x4_t b) { return vaddq_u32(a, b); }';
+  for (const toolchain of [node, browser]) {
+    for (const mcpu of ['cortex-m55', 'cortex-m85']) {
+      const result = await toolchain.compileSource(source, 'armv8m-mainline', { mcpu }, {
+        compilerFlags: ['-march=armv8.1-m.main+mve.fp', '-mfloat-abi=hard']
+      });
+      assert.equal(result.object[0], 0x7f);
+    }
+    const riscv = await toolchain.compileSource('int value(void) { return 7; }', 'riscv32');
+    assert.equal(riscv.object[0], 0x7f);
+    await assert.rejects(toolchain.compileSource(source, 'armv8m-mainline', { mcpu: 'cortex-m55' }, { compilerFlags: ['-nostdinc'] }), /stdint.h/);
+  }
+});
+
 test('shared compiler manifest lists targets and matches LLVM cache integrity', async () => {
   const [manifest, wasm] = await Promise.all([
     readFile(manifestUrl, 'utf8').then((text) => JSON.parse(text)),
