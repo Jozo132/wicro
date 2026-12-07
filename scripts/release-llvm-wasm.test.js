@@ -13,6 +13,7 @@ import {
   generateManifest,
   generateSha256Sums,
   inspectLocalArtifacts,
+  parseArgs,
   parseLlvmReleaseTag,
   releaseDistributionAssets,
   validateManifest,
@@ -24,6 +25,11 @@ const existingManifest = JSON.parse(await readFile(new URL('../toolchain/llvm-wa
 test('first LLVM WASM release proposes 1.0.0', () => {
   assert.equal(bumpReleaseVersion('patch', null), '1.0.0');
   assert.equal(parseLlvmReleaseTag('llvm-wasm-v1.0.0'), '1.0.0');
+});
+
+test('release commands accept an isolated candidate cache', () => {
+  const directory = join(tmpdir(), 'wicro-release-candidate');
+  assert.equal(parseArgs(['prepare', `--cache=${directory}`]).cache, directory);
 });
 
 test('patch minor and major bumps use semantic versions', () => {

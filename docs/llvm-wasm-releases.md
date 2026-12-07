@@ -40,6 +40,7 @@ The available options are:
 --bump=patch|minor|major
 --tag=llvm-wasm-vX.Y.Z
 --repo=owner/repo
+--cache=PATH
 --compression=none|br|gzip
 ```
 
@@ -107,6 +108,8 @@ Verification downloads published assets and independently compares GitHub asset 
 ## Cache behavior
 
 Compiled binaries live under `toolchain/llvm-wasm/cache/` and are intentionally ignored by Git. `llvm.wasm` is the combined compiler artifact. `ld.wasm` is optional and is only published when independently present and valid. Existing consumers still receive the standalone linker only when the manifest declares it.
+
+Use the same `--cache=PATH` for preparation and publication to release verified candidates from an isolated directory without overwriting the existing cache.
 
 The release CLI rejects missing, truncated, malformed, or header-corrupt WASM binaries. Existing SHA-256 declarations are checked for changes and must pass the build/test workflow before publication.
 
