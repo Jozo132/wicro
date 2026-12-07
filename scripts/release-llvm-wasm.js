@@ -264,6 +264,17 @@ export const generateManifest = (existing, version, repo, tag, local, compressio
     mirrors: []
   };
   delete artifacts.clang.notices;
+  delete artifacts.clang.licenseFile;
+  const licensePath = resolve(sourceCache, 'llvm-license.txt');
+  if (existsSync(licensePath)) {
+    const license = readFileSync(licensePath);
+    artifacts.clang.licenseFile = {
+      filename: 'llvm-license.txt',
+      url: `${baseUrl}/llvm-license.txt`,
+      sha256: createHash('sha256').update(license).digest('hex'),
+      size: license.length
+    };
+  }
   const noticesPath = resolve(sourceCache, 'newlib-licenses.tar.gz');
   if (existsSync(noticesPath)) {
     const notices = readFileSync(noticesPath);
@@ -347,6 +358,9 @@ export const generateReleaseNotes = (manifest, version, repo, tag) => {
     const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
     if (!artifact) continue;
     lines.push(`- \`${String(artifact.filename)}\`: ${String(artifact.size)} bytes, SHA-256 \`${String(artifact.uncompressedSha256)}\``);
+    if (name === 'clang' && isRecord(artifact.licenseFile)) {
+      lines.push(`- LLVM license: ${String(artifact.licenseFile.url)} (SHA-256 \`${String(artifact.licenseFile.sha256)}\`)`);
+    }
     if (name === 'clang' && isRecord(artifact.notices)) {
       lines.push(`- Bundled newlib header license notices: ${String(artifact.notices.url)} (SHA-256 \`${String(artifact.notices.sha256)}\`)`);
     }
@@ -374,6 +388,11 @@ export const generateSha256Sums = (manifest) => {
     if (!/^[a-f0-9]{64}$/.test(uncompressedHash)) throw new Error(`Invalid uncompressed SHA-256 for ${filename}.`);
     lines.push(`${distributionHash}  ${distributionFilename}`);
     if (distributionFilename !== filename) lines.push(`${uncompressedHash}  ${filename}`);
+    if (name === 'clang' && isRecord(artifact.licenseFile)) {
+      const licenseHash = String(artifact.licenseFile.sha256);
+      if (!/^[a-f0-9]{64}$/.test(licenseHash) || artifact.licenseFile.filename !== 'llvm-license.txt') throw new Error('Invalid LLVM license metadata.');
+      lines.push(`${licenseHash}  llvm-license.txt`);
+    }
     if (name === 'clang' && isRecord(artifact.notices)) {
       const noticeHash = String(artifact.notices.sha256);
       if (!/^[a-f0-9]{64}$/.test(noticeHash) || artifact.notices.filename !== 'newlib-licenses.tar.gz') throw new Error('Invalid newlib notice metadata.');
@@ -396,6 +415,11 @@ export const releaseDistributionAssets = (manifest, requireSource = false) => {
     const artifact = isRecord(artifacts[name]) ? artifacts[name] : null;
     if (!artifact) continue;
     result.push(artifact);
+    if (name === 'clang' && isRecord(artifact.licenseFile)) {
+      const license = artifact.licenseFile;
+      if (license.filename !== 'llvm-license.txt' || typeof license.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(license.sha256) || typeof license.size !== 'number' || license.size < 1) throw new Error('Invalid LLVM license metadata.');
+      result.push(license);
+    }
     if (name === 'clang' && isRecord(artifact.notices)) {
       const notices = artifact.notices;
       if (notices.filename !== 'newlib-licenses.tar.gz' || typeof notices.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(notices.sha256) || typeof notices.size !== 'number' || notices.size < 1) throw new Error('Invalid newlib notice metadata.');
@@ -558,7 +582,7 @@ export const publishPreparedRelease = async (options) => {
   if (!tag) throw new Error('Prepared manifest has no release tag.');
   const releaseCache = options.cache ?? cacheDir;
   const releaseAssets = releaseDistributionAssets(options.manifest, true);
-  const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz');
+  const supplementaryAssets = releaseAssets.filter((artifact) => artifact.filename === 'ld-source.tar.gz' || artifact.filename === 'newlib-licenses.tar.gz' || artifact.filename === 'llvm-license.txt');
   for (const asset of supplementaryAssets) {
     const bytes = await readFile(resolve(releaseCache, String(asset.filename)));
     if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error(`${String(asset.filename)} differs from the staged release plan.`);

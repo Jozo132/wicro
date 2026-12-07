@@ -83,7 +83,7 @@ Publication is never automatic:
 npm run release:llvm:publish -- --publish-authorization=I-AUTHORIZE-Wicro-LLVM-WASM-RELEASE
 ```
 
-The workflow creates a draft, uploads `llvm.wasm`, `ld.wasm` and its `ld-source.tar.gz` corresponding source when available, `newlib-licenses.tar.gz` when present, `manifest.json`, `SHA256SUMS`, and release notes, verifies names/sizes/hashes, publishes the draft, verifies the public assets, and then synchronizes repository manifests. The GNU linker is GPL-3.0-or-later; its source archive must be present in the cache before preparation and must match the staged plan at publication. Releases containing newlib headers should also stage the verified newlib notices archive in the cache.
+The workflow creates a draft, uploads `llvm.wasm`, `ld.wasm` and its `ld-source.tar.gz` corresponding source when available, `llvm-license.txt` and `newlib-licenses.tar.gz` when present, `manifest.json`, `SHA256SUMS`, and release notes, verifies names/sizes/hashes, publishes the draft, verifies the public assets, and then synchronizes repository manifests. The GNU linker is GPL-3.0-or-later; its source archive must be present in the cache before preparation and must match the staged plan at publication. Releases should stage the matching LLVM license text and, when containing newlib headers, the verified newlib notices archive in the cache.
 
 `LicenseRef-Newlib` refers to the multiple per-file licenses and notices in that archive; the compiler's LLVM components use Apache-2.0 with the LLVM exception.
 
