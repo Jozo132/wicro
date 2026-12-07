@@ -19,7 +19,8 @@ import {
   verifyWasiSdk,
   validateWasmArtifact,
   verifyCachedArtifacts,
-  wasiSdkAsset
+  wasiSdkAsset,
+  wasiSdkDownloadUrl
 } from './build-llvm-wasm.js';
 
 const manifest = JSON.parse(await readFile(new URL('../toolchain/llvm-wasm/manifest.json', import.meta.url), 'utf8'));
@@ -92,6 +93,7 @@ test('WASI SDK asset mapping covers native Windows, Linux, and macOS', () => {
   assert.equal(wasiSdkAsset('darwin', 'x64'), 'wasi-sdk-34.0-x86_64-macos.tar.gz');
   assert.equal(wasiSdkAsset('darwin', 'arm64'), 'wasi-sdk-34.0-arm64-macos.tar.gz');
   assert.equal(wasiSdkAsset('aix', 'x64'), null);
+  assert.equal(wasiSdkDownloadUrl('34.0', 'wasi-sdk-34.0-x86_64-linux.tar.gz'), 'https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz');
 });
 
 test('GitHub release fallback downloads and verifies prebuilt llvm.wasm and ld.wasm', async () => {

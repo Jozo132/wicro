@@ -434,6 +434,9 @@ export const wasiSdkAsset = (platform, arch) => {
   return null;
 };
 
+/** @param {string} version @param {string} asset */
+export const wasiSdkDownloadUrl = (version, asset) => `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${version.split('.')[0]}/${asset}`;
+
 /** @param {string} wasiRoot @param {Record<string,unknown>} manifest */
 /** @param {string} wasiRoot @param {Record<string,any>} manifest */
 /** @param {string} wasiRoot @param {Record<string,any>} manifest */
@@ -818,7 +821,7 @@ export const main = async (args = process.argv.slice(2)) => {
     }
     const asset = wasiSdkAsset(process.platform, process.arch);
     if (!asset) throw new Error(`WASI SDK asset mapping is unavailable for ${process.platform}/${process.arch}.`);
-    await downloadWasiSdk(wasiRoot, `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${manifest.revisions?.['wasi-sdk'] ?? buildDefaults.wasiSdkVersion}/${asset}`, curl);
+    await downloadWasiSdk(wasiRoot, wasiSdkDownloadUrl(manifest.revisions?.['wasi-sdk'] ?? buildDefaults.wasiSdkVersion, asset), curl);
     wasi = verifyWasiSdk(wasiRoot, manifest);
   }
   if (!wasi.valid) {
