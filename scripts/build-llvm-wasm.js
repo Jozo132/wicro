@@ -16,7 +16,7 @@ export const llvmToolchainDir = resolve(repoRoot, 'toolchain', 'llvm-wasm');
 export const buildDefaults = Object.freeze({
   espWasmRef: 'dceb9e3126898359bff8ab9e44bec5b65d87b5d3',
   llvmRef: 'esp-20.1.1_20250829',
-  llvmProjectCommit: '50f388758bdf0b0d99018a6f2b1d3402bdb51002',
+  llvmProjectCommit: '9c5957ba799de3fbba31fa4521f9725e76a0bd69',
   jobs: '24',
   llvmTargets: 'ARM;AVR;RISCV',
   wasiSdkVersion: '34.0'
@@ -518,9 +518,9 @@ const cloneAndPatchSource = async (work, manifest, revisions, env, jobs) => {
 
   const llvmDir = join(espDir, 'toolchain', 'out', 'llvm', 'src');
   await mkdir(llvmDir, { recursive: true });
-  result = runCommand(git, ['clone', '--filter=blob:none', '--no-checkout', 'https://github.com/espressif/llvm-project.git', llvmDir], { cwd: work, env, stdio: 'inherit' });
-  if (result.error || result.status !== 0) throw new Error('Failed to clone the Espressif LLVM source repository.');
-  result = runCommand(git, ['-C', llvmDir, 'fetch', '--depth', '1', 'origin', revisions.llvmProjectCommit], { env, stdio: 'inherit' });
+  result = runCommand(git, ['-C', llvmDir, 'init'], { env, stdio: 'inherit' });
+  if (result.error || result.status !== 0) throw new Error('Failed to initialize the Espressif LLVM source repository.');
+  result = runCommand(git, ['-C', llvmDir, 'fetch', '--depth', '1', 'https://github.com/espressif/llvm-project.git', revisions.llvmProjectCommit], { env, stdio: 'inherit' });
   if (result.error || result.status !== 0) throw new Error(`Failed to fetch LLVM source commit ${revisions.llvmProjectCommit}.`);
   result = runCommand(git, ['-C', llvmDir, 'checkout', '--detach', revisions.llvmProjectCommit], { env, stdio: 'inherit' });
   if (result.error || result.status !== 0) throw new Error(`Failed to check out LLVM source commit ${revisions.llvmProjectCommit}.`);
@@ -531,8 +531,9 @@ const cloneAndPatchSource = async (work, manifest, revisions, env, jobs) => {
   if (!check.error && check.status === 0) {
     const applied = runCommand(git, ['-C', llvmDir, 'apply', patch], { env, stdio: 'inherit' });
     if (applied.error || applied.status !== 0) throw new Error('Failed to apply the pinned LLVM WASI portability patch.');
-  } else if (check.status !== 1) {
-    throw new Error(`Could not verify the pinned LLVM WASI patch: ${check.stderr || 'git apply --check failed'}`);
+  } else {
+    const reverse = runCommand(git, ['-C', llvmDir, 'apply', '--reverse', '--check', patch], { env, stdio: 'pipe' });
+    if (reverse.error || reverse.status !== 0) throw new Error(`Could not apply or verify the pinned LLVM WASI patch: ${check.stderr || 'git apply --check failed'}`);
   }
 
   return { espDir, llvmDir };
@@ -578,6 +579,7 @@ const compileSource = async (work, output, manifest, options, env, tools, wasi) 
   const wasiAr = cmakePath(process.platform === 'win32' ? wasi.clang.replace(/clang\.exe$/i, 'llvm-ar.exe') : dirname(wasi.linker) + '/llvm-ar');
   const wasiRanlib = cmakePath(process.platform === 'win32' ? wasi.clang.replace(/clang\.exe$/i, 'llvm-ranlib.exe') : dirname(wasi.linker) + '/llvm-ranlib');
   const toolchain = `set(CMAKE_SYSTEM_NAME WASI)
+set(WASI TRUE)
 set(CMAKE_SYSTEM_VERSION 1)
 set(CMAKE_SYSTEM_PROCESSOR wasm32)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
@@ -862,7 +864,8 @@ export const main = async (args = process.argv.slice(2)) => {
     console.log(JSON.stringify({ cache: validation.verified ? 'verified' : 'candidate', llvmWasm: join(output, 'llvm.wasm'), sha256: validation.wasm, source: revisions, wasiSdk: manifest.revisions?.['wasi-sdk'] ?? buildDefaults.wasiSdkVersion }, null, 2));
     return validation.verified ? 0 : 3;
   } finally {
-    await rm(work, { recursive: true, force: true });
+    if (process.env.WICRO_LLVM_KEEP_WORK === '1') console.error(`LLVM build work directory preserved: ${work}`);
+    else await rm(work, { recursive: true, force: true });
   }
 };
 

@@ -81,7 +81,7 @@ test('Clang resource collection preserves generated headers and checks completen
 test('pinned LLVM source revisions and targets remain reproducible', () => {
   assert.equal(buildDefaults.espWasmRef, 'dceb9e3126898359bff8ab9e44bec5b65d87b5d3');
   assert.equal(buildDefaults.llvmRef, 'esp-20.1.1_20250829');
-  assert.equal(buildDefaults.llvmProjectCommit, '50f388758bdf0b0d99018a6f2b1d3402bdb51002');
+  assert.equal(buildDefaults.llvmProjectCommit, '9c5957ba799de3fbba31fa4521f9725e76a0bd69');
   assert.equal(buildDefaults.llvmTargets, 'ARM;AVR;RISCV');
   assert.equal(buildDefaults.wasiSdkVersion, '34.0');
 });

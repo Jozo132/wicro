@@ -38,6 +38,8 @@ The runtimes expose Clang resources automatically. For ARM targets, newlib heade
 
 Existing `llvm-wasm-v1.0.0` artifacts predate the embedded headers and remain unchanged. A source build with `--force` preserves an existing verified `llvm.wasm` and writes the unverified replacement as `llvm-candidate.wasm`; it exits with status 2. A candidate needs verification and a separately authorized release before it can replace the published artifact.
 
+Set `WICRO_LLVM_KEEP_WORK=1` to preserve the temporary source and build directories for investigation after a source build.
+
 The legacy shell builder refuses to overwrite an existing `llvm.wasm`; give it a separate output directory for a new build.
 
 Prerequisite-only diagnostics are available without rebuilding:

@@ -46,7 +46,8 @@
     "revisions": {
       "esp-wasm": "dceb9e3126898359bff8ab9e44bec5b65d87b5d3",
       "llvm-project": "esp-20.1.1_20250829",
-      "llvm-project-commit": "50f388758bdf0b0d99018a6f2b1d3402bdb51002",
+      "llvm-project-tag-object": "50f388758bdf0b0d99018a6f2b1d3402bdb51002",
+      "llvm-project-commit": "9c5957ba799de3fbba31fa4521f9725e76a0bd69",
       "wasi-sdk": "34.0"
     }
   },
@@ -112,7 +113,8 @@
   "revisions": {
     "esp-wasm": "dceb9e3126898359bff8ab9e44bec5b65d87b5d3",
     "llvm-project": "esp-20.1.1_20250829",
-    "llvm-project-commit": "50f388758bdf0b0d99018a6f2b1d3402bdb51002",
+    "llvm-project-tag-object": "50f388758bdf0b0d99018a6f2b1d3402bdb51002",
+    "llvm-project-commit": "9c5957ba799de3fbba31fa4521f9725e76a0bd69",
     "wasi-sdk": "34.0"
   },
   "integrity": {
