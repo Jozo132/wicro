@@ -19,6 +19,10 @@ test('Clang resource sections round-trip deterministically and reject unsafe pat
   const module = await WebAssembly.compile(embedded);
   assert.deepEqual(readClangResources(module), { 'nested/header.h': 'nested', 'stdint.h': 'stdint' });
   assert.deepEqual(embedClangResources(wasm, { 'stdint.h': 'stdint', 'nested/header.h': 'nested' }), embedded);
+  const replaced = embedClangResources(embedClangResources(embedded, { 'include/stdio.h': 'stdio' }, newlibResourceSection), { 'stdint.h': 'updated' });
+  const replacedModule = await WebAssembly.compile(replaced);
+  assert.deepEqual(readClangResources(replacedModule), { 'stdint.h': 'updated' });
+  assert.deepEqual(readClangResources(replacedModule, newlibResourceSection), { 'include/stdio.h': 'stdio' });
   assert.equal(readClangResources(await WebAssembly.compile(wasm)), null);
   const unsafe = await WebAssembly.compile(embedClangResources(wasm, { '../escape': 'bad' }));
   assert.throws(() => readClangResources(unsafe), /Invalid Clang resource/);

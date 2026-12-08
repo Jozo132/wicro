@@ -24,9 +24,39 @@ export const embedClangResources = (wasm, headers, section = clangResourceSectio
   const body = zlibSync(encoder.encode(JSON.stringify(Object.fromEntries(Object.entries(headers).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)))), { level: 9 });
   const nameLength = encodeLength(name.length);
   const sectionLength = encodeLength(nameLength.length + name.length + body.length);
-  const result = new Uint8Array(wasm.length + 1 + sectionLength.length + nameLength.length + name.length + body.length);
+  if (wasm.length < 8) throw new Error('Invalid WASM module');
+  /** @param {number} offset */
+  const readLength = (offset) => {
+    let value = 0;
+    for (let index = 0; index < 5; index++) {
+      if (offset >= wasm.length) throw new Error('Invalid WASM section length');
+      const byte = wasm[offset++];
+      value += (byte & 0x7f) * 2 ** (index * 7);
+      if ((byte & 0x80) === 0 && value <= 0xffffffff) return { value, offset };
+    }
+    throw new Error('Invalid WASM section length');
+  };
+  const parts = [wasm.subarray(0, 8)];
+  let cursor = 8;
+  while (cursor < wasm.length) {
+    const start = cursor;
+    const id = wasm[cursor++];
+    const size = readLength(cursor);
+    const end = size.offset + size.value;
+    if (end > wasm.length) throw new Error('Invalid WASM section length');
+    let replace = false;
+    if (id === 0) {
+      const customName = readLength(size.offset);
+      const nameEnd = customName.offset + customName.value;
+      if (nameEnd > end) throw new Error('Invalid WASM custom section');
+      replace = customName.value === name.length && name.every((byte, index) => byte === wasm[customName.offset + index]);
+    }
+    if (!replace) parts.push(wasm.subarray(start, end));
+    cursor = end;
+  }
+  const result = new Uint8Array(parts.reduce((length, part) => length + part.length, 0) + 1 + sectionLength.length + nameLength.length + name.length + body.length);
   let offset = 0;
-  for (const part of [wasm, [0], sectionLength, nameLength, name, body]) {
+  for (const part of [...parts, [0], sectionLength, nameLength, name, body]) {
     result.set(part, offset);
     offset += part.length;
   }
