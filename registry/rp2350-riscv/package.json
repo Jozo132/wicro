@@ -5,7 +5,7 @@
   "description": "Generic RP2350 hazard3 bare-metal USB diagnostics",
   "license": "MIT",
   "dependencies": {
-    "llvm-wasm": "^1.0.0"
+    "llvm-wasm": "^1.0.1"
   },
   "metadata": {
     "manufacturer": "Generic",

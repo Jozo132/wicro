@@ -1,9 +1,9 @@
 {
   "name": "llvm-wasm",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "toolchain",
   "description": "Shared Espressif LLVM/LLD WebAssembly toolchain",
-  "license": "Apache-2.0 WITH LLVM-exception",
+  "license": "(Apache-2.0 WITH LLVM-exception) AND GPL-3.0-or-later AND LicenseRef-Newlib AND LicenseRef-WasiLibc",
   "runtime": "wasi-preview1",
   "revisions": {
     "esp-wasm": "dceb9e3126898359bff8ab9e44bec5b65d87b5d3",
@@ -14,26 +14,51 @@
   },
   "artifacts": {
     "clang": {
-      "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.0/llvm.wasm",
+      "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/llvm.wasm",
       "mirrors": [],
       "compression": null,
-      "sha256": "32a1fb128050002a4e2c8797c4730fbd08bdb6c6991c204645d92aec85b212d4",
-      "uncompressedSha256": "32a1fb128050002a4e2c8797c4730fbd08bdb6c6991c204645d92aec85b212d4",
+      "sha256": "3f5583c14ede30e876ee78cb12eee117fd8a20db5b105dbb2c10f164b4490af2",
+      "uncompressedSha256": "3f5583c14ede30e876ee78cb12eee117fd8a20db5b105dbb2c10f164b4490af2",
       "filename": "llvm.wasm",
       "distributionFilename": "llvm.wasm",
-      "size": 59663950,
-      "uncompressedSize": 59663950
+      "size": 75171578,
+      "uncompressedSize": 75171578,
+      "wasiSource": {
+        "filename": "wasi-libc-source.tar.gz",
+        "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/wasi-libc-source.tar.gz",
+        "sha256": "f25ccd526235f7b351f9b49451b75fdd8e23250b9ad8fc9f8f2a19f517a4892f",
+        "size": 2670964
+      },
+      "licenseFile": {
+        "filename": "llvm-license.txt",
+        "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/llvm-license.txt",
+        "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+        "size": 15141
+      },
+      "notices": {
+        "filename": "newlib-licenses.tar.gz",
+        "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/newlib-licenses.tar.gz",
+        "sha256": "8e1dac5947c36931153f29cfc2508f06ea00e1d2fd38d98884bfca6130977b01",
+        "size": 35633
+      }
     },
     "ld": {
-      "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.0/ld.wasm",
+      "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/ld.wasm",
       "mirrors": [],
       "compression": null,
-      "sha256": "cb8d0a223ca28c5eefc134399d7a54313b95ab5c7f1cbf84edccb23080f58c32",
-      "uncompressedSha256": "cb8d0a223ca28c5eefc134399d7a54313b95ab5c7f1cbf84edccb23080f58c32",
+      "sha256": "83c890c82f8679eb00a8beb2b0db42977ecc057ce009fcea7c04566351095445",
+      "uncompressedSha256": "83c890c82f8679eb00a8beb2b0db42977ecc057ce009fcea7c04566351095445",
       "filename": "ld.wasm",
       "distributionFilename": "ld.wasm",
-      "size": 1657054,
-      "uncompressedSize": 1657054
+      "size": 1656026,
+      "uncompressedSize": 1656026,
+      "license": "GPL-3.0-or-later",
+      "source": {
+        "filename": "ld-source.tar.gz",
+        "url": "https://github.com/Jozo132/wicro/releases/download/llvm-wasm-v1.0.1/ld-source.tar.gz",
+        "sha256": "720296306cc129df1849c3f3cf31d38674a4c91bb3f324375d9bf6b0cf58e3fe",
+        "size": 73292032
+      }
     }
   },
   "tools": {
@@ -86,19 +111,19 @@
     "xtensa"
   ],
   "integrity": {
-    "llvm.wasm": "32a1fb128050002a4e2c8797c4730fbd08bdb6c6991c204645d92aec85b212d4",
-    "ld.wasm": "cb8d0a223ca28c5eefc134399d7a54313b95ab5c7f1cbf84edccb23080f58c32"
+    "llvm.wasm": "3f5583c14ede30e876ee78cb12eee117fd8a20db5b105dbb2c10f164b4490af2",
+    "ld.wasm": "83c890c82f8679eb00a8beb2b0db42977ecc057ce009fcea7c04566351095445"
   },
   "repository": "https://github.com/Jozo132/wicro",
   "release": {
     "repository": "Jozo132/wicro",
-    "tag": "llvm-wasm-v1.0.0",
-    "publishedUrl": "https://github.com/Jozo132/wicro/releases/tag/llvm-wasm-v1.0.0",
-    "createdAt": "2026-11-24T01:27:48.164Z"
+    "tag": "llvm-wasm-v1.0.1",
+    "publishedUrl": "https://github.com/Jozo132/wicro/releases/tag/llvm-wasm-v1.0.1",
+    "createdAt": "2026-12-07T22:02:53.987Z"
   },
   "provenance": {
     "buildPlatform": "linux",
     "buildArchitecture": "x64",
-    "reproducible": true
+    "reproducible": false
   }
 }

@@ -5,7 +5,7 @@
   "description": "Original ESP32 LX6 RAM-only ROM firmware (4 MiB / 40 MHz crystal)",
   "license": "MIT",
   "dependencies": {
-    "llvm-wasm": "^1.0.0"
+    "llvm-wasm": "^1.0.1"
   },
   "metadata": {
     "manufacturer": "Espressif",

@@ -5,7 +5,7 @@
   "description": "Original Arduino UNO board package",
   "license": "MIT",
   "dependencies": {
-    "llvm-wasm": "^1.0.0",
+    "llvm-wasm": "^1.0.1",
     "avr-arduino-sdk": "^1.0.0"
   },
   "metadata": {

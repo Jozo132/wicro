@@ -8,7 +8,7 @@
     "arduino-esp32": "^1.0.0",
     "esp-idf": "^6.1.0",
     "esp32-c3-sdk": "^4.20017.0",
-    "llvm-wasm": "^1.0.0"
+    "llvm-wasm": "^1.0.1"
   },
   "metadata": {
     "manufacturer": "Espressif",
