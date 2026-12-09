@@ -20,6 +20,12 @@ Wicro uses Arduino as the default framework for new projects. The implementation
 
 Genuine STM32duino Arduino builds for F103C8 and F401RC now use on-demand SDK composition across Web, Node/CLI and VS Code; see [STM32 Arduino support](stm32-arduino.md) for physical evidence, acquisition costs and production relay configuration.
 
+## PlatformIO project settings
+
+Wicro can read one `platformio.ini` environment alongside `wicro.json`. It supports `board`, `framework = arduino`, `-D` macro-only `build_flags`, PlatformIO registry `lib_deps`, and references to other INI values. The `lolin_c3_mini` board is mapped to `esp32-c3-supermini`. CLI directory imports create a Wicro manifest from these settings; the INI remains the source of the flags and dependencies during builds.
+
+Unsupported effective settings, multiple environments, Git library URLs, external variables, executable hooks, extra configuration files, and command-generated values are rejected. In particular, custom partition and upload-offset settings are not supported. PlatformIO and Arduino registries remain usable as library sources without executing their build tools.
+
 ## Preset manifests
 
 The registry contains AVR, ESP32, ESP8266, STM32 and Pico preset metadata for UNO, Nano, Mega, Leonardo, ESP32-C3/DevKit/S2/S3/C6/H2, ESP8266 NodeMCU/D1 Mini, Blue/Black Pill, Nucleo-F401RE, Pico W, Pico 2 and Pico 2 W.
@@ -40,7 +46,7 @@ Browser accessibility is validated separately from Node downloads and archive id
 | STM32 | https://github.com/stm32duino/Arduino_Core_STM32 | `8c9c3758cf4a732fef6cdc07c5da337e381312e5` |
 | Pico | https://github.com/earlephilhower/arduino-pico | `83f7b6e5ab9988164f4a291ee6d5c3bcd0e03cdf` |
 
-These heads are recorded for reproducibility. The pinned Arduino-ESP32 Codeload archive has a validated 84 MB ZIP and SHA-256 `52bd9b2feefdcc1e9c929f7b57f87faec687e7fbfeee5199f750d3f34f9a33cd`. It contains the ESP32 core and ESP32-C3 variant. ESP-IDF, compiler CDNs and complete precompiled Arduino core archives still require separate complete distributions before firmware linking is claimed.
+These heads are recorded for reproducibility. The pinned Arduino-ESP32 Codeload archive has a validated 84 MB ZIP and SHA-256 `52bd9b2feefdcc1e9c929f7b57f87faec687e7fbfeee5199f750d3f34f9a33cd`. It contains the ESP32 core and ESP32-C3 variant, but does not by itself provide the precompiled archives needed for linking. The separately packaged ESP32-C3 SDK and pinned network archives support the verified firmware builds described in [ESP32-C3 WASM status](esp32-c3-wasm-status.md).
 
 ## Explicitly pending
 
@@ -58,4 +64,4 @@ No native Arduino, PlatformIO, Make or CMake command is executed by the Wicro bu
 
 The [ESP8266 bare-metal profile](esp8266-wasm-status.md) now has verified WASM-linked firmware and Node flash/readback/serial execution. This does not change the pending status of complete Arduino ESP8266 SDK firmware.
 
-The [Arduino Nano AVR recipe](nano-wasm-status.md) now builds genuine Arduino firmware with WASM and has verified STK500 upload/readback, bootloader preservation and serial execution. Its curated SDK currently has a local development distribution; cold production acquisition remains pending. Other AVR board recipes are not enabled by this verification.
+The [Arduino Nano AVR recipe](nano-wasm-status.md) builds genuine Arduino firmware with WASM and uses the shared on-demand AVR SDK composition. STK500 upload/readback, bootloader preservation and serial execution were verified with the previous SDK layout; other AVR board recipes are not enabled by that verification.

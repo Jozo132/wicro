@@ -27,6 +27,7 @@ test('validates a universal package manifest', async () => {
   assert.equal(validate(validManifest).ok, true);
 
   assert.equal(validate({ name: 'bad', version: 'nope' }).ok, false);
+  assert.equal(validate({ ...validManifest, artifacts: { clang: { filename: 'llvm.wasm', notices: { filename: 'notices.tar.gz', url: 'https://example.invalid/notices', sha256: 'invalid', size: 1 } } } }).ok, false);
 });
 
 test('resolves the highest matching semantic version', async () => {

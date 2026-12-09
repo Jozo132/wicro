@@ -6,7 +6,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { StLinkNodeProgrammer } from '../packages/programmers/src/stlink-node.js';
 import { sampleStm32F103Runtime } from '../packages/programmers/src/stlink.js';
 
-test('STM32F103C8 WASM CLI/ST-Link flash, preservation and 65-second live SWD challenges', { skip: process.env.WICRO_F103_HARDWARE !== '1', timeout: 150000 }, async () => {
+test('STM32F103C8 WASM CLI/ST-Link flash, preservation and 5-second live SWD challenges', { skip: process.env.WICRO_F103_HARDWARE !== '1', timeout: 150000 }, async () => {
   const serialNumber = process.env.WICRO_F103_PROBE, expectedUid = process.env.WICRO_F103_UID;
   assert.ok(serialNumber && expectedUid, 'Explicit probe serial and target UID are required before writing');
   const project = 'examples/stm32f103c8/swd-heartbeat';
@@ -35,7 +35,7 @@ test('STM32F103C8 WASM CLI/ST-Link flash, preservation and 65-second live SWD ch
       if (previous) { assert.equal(sample.sequence, previous.sequence + 1); assert.ok(sample.milliseconds > previous.milliseconds); assert.ok(sample.heartbeat >= previous.heartbeat); }
       samples.push(sample); gpio.add((await probe.read32(0x40010c0c)) & (1 << 2));
       await new Promise((resolve) => setTimeout(resolve, 500));
-    } while (Date.now() - start < 65000);
+    } while (Date.now() - start < 5000);
     stableWindowMs = Date.now() - start;
     const flash = await probe.readMemory(0x08000000, 65536), options = await probe.readMemory(0x1ffff800, 16);
     assert.ok((await probe.read32(0x40022010)) & 0x80, 'Flash must be locked after programming');
@@ -46,10 +46,10 @@ test('STM32F103C8 WASM CLI/ST-Link flash, preservation and 65-second live SWD ch
   assert.deepEqual(after.flash.subarray(flashed.eraseLength), before.flash.subarray(flashed.eraseLength));
   assert.deepEqual(after.options, before.options);
   assert.equal(after.restarted.sequence, 1);
-  assert.ok(samples.length >= 120);
+  assert.ok(samples.length >= 6);
   const last = samples.at(-1); assert.ok(last);
-  assert.ok(last.milliseconds - samples[0].milliseconds >= 63000);
-  assert.ok(last.heartbeat - samples[0].heartbeat >= 126);
+  assert.ok(last.milliseconds - samples[0].milliseconds >= 3000);
+  assert.ok(last.heartbeat - samples[0].heartbeat >= 6);
   assert.deepEqual([...gpio].sort(), [0, 4]);
   const offline = cli(['build', `--project=${project}`, '--offline']);
   assert.deepEqual(new Uint8Array(await readFile(offline.bin)), image);

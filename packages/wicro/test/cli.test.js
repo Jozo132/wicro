@@ -91,6 +91,29 @@ test('import creates an Arduino-first project from a directory', async () => {
   }
 });
 
+test('import creates a Wicro project from supported PlatformIO settings', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'wicro-pio-source-'));
+  const destination = await mkdtemp(join(tmpdir(), 'wicro-pio-import-'));
+  try {
+    await mkdir(join(source, 'src'));
+    await writeFile(join(source, 'src', 'main.ino'), 'void setup() {}\nvoid loop() {}\n');
+    await writeFile(join(source, 'platformio.ini'), '[env:demo]\nboard = lolin_c3_mini\nframework = arduino\nbuild_flags = -DWICRO_TEST=1\n');
+    const result = runIn(destination, 'import', source, '--dest=demo', '--json');
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const manifest = JSON.parse(await readFile(join(destination, 'demo', 'wicro.json'), 'utf8'));
+    assert.equal(manifest.board, 'esp32-c3-supermini');
+    assert.equal(manifest.framework, 'arduino');
+    assert.equal(manifest.build, undefined);
+    await writeFile(join(source, 'platformio.ini'), '[env:demo]\nboard = lolin_c3_mini\nextra_scripts = pre:unsafe.py\n');
+    const rejected = runIn(destination, 'import', source, '--dest=unsafe', '--json');
+    assert.notEqual(rejected.status, 0);
+    assert.match(JSON.parse(rejected.stdout).error, /hooks/);
+  } finally {
+    await rm(source, { recursive: true, force: true });
+    await rm(destination, { recursive: true, force: true });
+  }
+});
+
 test('doctor emits machine-readable host information', () => {
   const result = run('doctor', '--json');
 

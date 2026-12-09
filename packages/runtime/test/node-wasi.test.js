@@ -12,6 +12,26 @@ const llvmUrl = new URL('../../../toolchain/llvm-wasm/cache/llvm.wasm', import.m
 const ldUrl = new URL('../../../toolchain/llvm-wasm/cache/ld.wasm', import.meta.url);
 const manifestUrl = new URL('../../../toolchain/llvm-wasm/manifest.json', import.meta.url);
 
+test('browser WASI tracing is opt-in and compiler errors remain visible', async () => {
+  const module = await WebAssembly.compile(await readFile(llvmUrl));
+  /** @type {unknown[][]} */
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (...args) => { logs.push(args); };
+  try {
+    const quiet = new BrowserLlvmWasmToolchain({ loadModule: async () => module });
+    await quiet.compileSource('int value(void) { return 7; }');
+    assert.equal(logs.length, 0);
+    await assert.rejects(quiet.compileSource('#error compiler_failure'), /compiler_failure/);
+    assert.equal(logs.length, 0);
+    const debug = new BrowserLlvmWasmToolchain({ loadModule: async () => module, debugWasi: true });
+    await assert.rejects(debug.compileSource('#error debug_failure'), /debug_failure/);
+    assert.ok(logs.some((args) => args.includes('wasi:')));
+  } finally {
+    console.log = originalLog;
+  }
+});
+
 test('Clang resource sections round-trip deterministically and reject unsafe paths', async () => {
   const wasm = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0]);
   const headers = { 'nested/header.h': 'nested', 'stdint.h': 'stdint' };

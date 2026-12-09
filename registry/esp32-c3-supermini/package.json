@@ -46,7 +46,8 @@
       "dram": "0x3fc80000"
     },
     "libraryProviders": [
-      "arduino-esp32-buses"
+      "arduino-esp32-buses",
+      "arduino-esp32-network"
     ]
   }
 }

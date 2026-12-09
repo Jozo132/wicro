@@ -28,23 +28,17 @@ controls. Browser hardware uploading has not been physically verified.
 ## Development setup and use
 
 ```sh
-# Requires genuine cached PlatformIO AVR framework 5.4.0 and AVR toolchain
-# 1.70300.191015 under ~/.platformio/packages; only their data is consumed.
-node scripts/package-nano-sdk.js
 node packages/wicro/bin/wicro.js build --project=examples/arduino-nano/heartbeat
 node packages/wicro/bin/wicro.js upload --project=examples/arduino-nano/heartbeat \
   --port=/dev/ttyUSB1 --baud=115200
 node packages/wicro/bin/wicro.js monitor --port=/dev/ttyUSB1 --baud=115200
 ```
 
-The SDK packager copies genuine Arduino core/variant files, AVR headers and the
-AVR5 CRT/libc/libm/libgcc/device runtime. It excludes native executables and writes
-a deterministic, checksum-pinned ZIP under `dist/assets`. Node installs it into
-persistent SDK storage; `npm run dev:web` serves it as an explicit development
-asset, and the browser caches it in OPFS. No SDK/archive/compiler binary is
-committed or published. The manifest intentionally has no fabricated remote URL:
-**cold production SDK acquisition remains pending a configured distribution**.
-This is separate from the deferred work on general dependency resolution.
+Nano uses the shared AVR SDK composition recipe. Wicro downloads checksum-pinned
+upstream Arduino core and AVR runtime archives on demand, selects only target
+data, and caches the verified result in Node storage or browser OPFS. No local
+PlatformIO installation or native compiler is required. Browser cold acquisition
+requires access to the configured asset relay; no SDK or compiler binary is committed.
 
 In the website select **arduino-nano/heartbeat**. Choose upload baud 115200 for the
 verified board; 57600 is exposed for old Nano bootloaders but was not tested on

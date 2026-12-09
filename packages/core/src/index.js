@@ -1,4 +1,5 @@
 import { loadProjectLibraries, validateLibraryCompileConfiguration } from './project-libraries.js';
+import { applyPlatformIoSettings } from './platformio-settings.js';
 import { applyFrameworkConfiguration } from './platform/framework-configuration.js';
 export { applyFrameworkConfiguration } from './platform/framework-configuration.js';
 
@@ -451,6 +452,12 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
     projectManifest = JSON.parse(manifestValue);
     if (!projectManifest || typeof projectManifest !== 'object' || Array.isArray(projectManifest)) throw new Error('wicro.json must contain a JSON object');
   }
+  let platformIoIni;
+  try { platformIoIni = await host.readFile(`${project}/platformio.ini`, { encoding: 'utf8' }); }
+  catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error)?.code !== 'ENOENT' && !(error instanceof Error && error.message.startsWith('File not found:'))) throw error;
+  }
+  if (typeof platformIoIni === 'string') projectManifest = applyPlatformIoSettings({ ...projectManifest, board: board ?? projectManifest.board }, platformIoIni);
   if (!board) board = projectManifest.board;
   if (!board) throw new Error('No board target was specified');
 
@@ -537,13 +544,11 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
     projectManifest
   });
   const frameworkLibraries = [];
-  if (projectManifest.libraries?.length) {
-    for (const provider of /** @type {string[]} */ (boardMetadata.libraryProviders ?? [])) {
-      const providerManifest = await loadBoardManifest(host, provider);
-      if (providerManifest.metadata?.library) frameworkLibraries.push(/** @type {import('../../registry/src/library-catalog.js').LibraryRelease} */ (providerManifest.metadata.library));
-    }
+  for (const provider of /** @type {string[]} */ (boardMetadata.libraryProviders ?? [])) {
+    const providerManifest = await loadBoardManifest(host, provider);
+    if (providerManifest.metadata?.library) frameworkLibraries.push(/** @type {import('../../registry/src/library-catalog.js').LibraryRelease} */ (providerManifest.metadata.library));
   }
-  const libraries = await loadProjectLibraries(host, project, projectManifest, boardDescriptor, frameworkLibraries);
+  const libraries = await loadProjectLibraries(host, project, projectManifest, boardDescriptor, frameworkLibraries, Object.values(sourceFiles));
   const { generatedCpp, sourceMap } = prepared;
   const units = [...prepared.units.map((unit) => ({ ...unit, includeDirs: /** @type {string[]} */ ([]), compilerFlags: /** @type {string[]} */ ([]) })), ...libraries.units];
   if (units.length === 0) throw new Error(`No compilable sources found for project '${project}'`);
@@ -652,6 +657,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
         project,
         projectManifest,
         compiledObjects: linkObjects,
+        frameworkLibraries: libraries.libraries.map((library) => library.id),
         sdk
       });
 

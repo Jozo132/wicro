@@ -4,6 +4,12 @@
 
 **Verified end-to-end.** Wicro compiles and links genuine Arduino-ESP32 (`setup()`/`loop()`) firmware for ESP32-C3 entirely through `llvm.wasm` (`clang` + `ld.lld` under WASI, zero native toolchain fallback, zero weak startup stubs), generates an Espressif-compliant application BIN with byte-for-byte esptool parity, flashes it automatically over USB-JTAG with byte-for-byte readback, and runs stably on the physical ESP32-C3 SuperMini for 65+ seconds with `WICRO_SERIAL_READY`, `LED ON`/`LED OFF` serial output, GPIO8 blinking, and zero resets.
 
+ESP32-C3 Arduino networking builds additionally fetch ten individually SHA-256-verified Arduino-ESP32 2.0.17 target archives, totaling 6,386,908 bytes, only when the networking framework provider is selected. They are cached for offline use; the upstream 255 MB framework ZIP and native compiler toolchain are not required. The base ESP32-C3 SDK and LLVM WASM compiler remain separate downloads. The Clang recipe matches the fixed-width integer ABI of the staged Arduino libraries, adapts the C++ nested-exception header when exceptions are disabled, and explicitly links the real Wi-Fi crypto table instead of the SDK's zero-filled common symbol. Node and browser WASM builds of a Wi-Fi sketch have been verified to produce identical firmware, and the editor's generated runtime source has compiled and linked.
+
+On 2026-12-09, a Wicro-built Wi-Fi test was flashed to a physical ESP32-C3 with matching flash readback. It connected to a WPA network and remained connected for a five-second serial observation. The temporary test provided credentials over serial with persistent Wi-Fi settings disabled; it did not test the editor's complete wizard or flash workflow.
+
+The compact SDK is not the complete Arduino-ESP32 or ESP-IDF development environment. Wicro currently supplies the Wire, SPI, EEPROM, Preferences and WiFi Arduino library sources through its framework providers; other Arduino libraries, such as HTTPClient or WebServer, need their sources and any missing target dependencies integrated before they can be assumed to build. Likewise, SDK headers alone do not provide every ESP-IDF archive, configuration or component build recipe. The native GCC compiler, debugger and ESP-IDF build tools are not downloaded or executed by Wicro. Additional target components can be packaged or fetched on demand without requiring every user to install the full SDK.
+
 ## Boot-loop root cause (resolved)
 
 The earlier boot loop (`rst:0x3 (RTC_SW_SYS_RST)`, `boot:0xd (SPI_FAST_FLASH_BOOT)`, `entry 0x403cc710` repeating before ESP-IDF startup) was localized to second-stage bootloader application image loading:
@@ -50,12 +56,14 @@ Four additional link-time issues were resolved without weak stubs or native fall
 
 ## Hardware acceptance
 
-`WICRO_ESP32_HARDWARE=1 node --test tests/esp32-c3-hardware.test.js` passes end-to-end:
+An earlier run of `WICRO_ESP32_HARDWARE=1 node --test tests/esp32-c3-hardware.test.js` passed end-to-end:
 
 - Clean WASM compile + WASM link + ELF/BIN validation
 - Automatic USB-JTAG ROM entry, app-only flash at `0x10000` (`246,880` bytes in `~0.96 s`), byte-for-byte readback, and clean hard reset
 - Captures `WICRO_SERIAL_READY` and >=50 `LED ON` / `LED OFF` pairs over 65 seconds with zero unexpected resets
 - Second offline cached build succeeds (`cache: hit`)
+
+The current test uses a 5-second serial observation window.
 
 ## Ordinary validation
 

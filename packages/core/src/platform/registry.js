@@ -137,7 +137,7 @@
  * @property {string} [programmerId]
  * @property {(board: BoardDescriptor) => boolean} matchesBoard
  * @property {(context: {host:import('../index.js').WicroHostAdapter,board:BoardDescriptor,project:string,projectManifest:Record<string,unknown>,libraryFiles?:Record<string,Uint8Array>,sdk:{files:Record<string,string|Uint8Array>,includeDirs:string[],archives:Record<string,Uint8Array>,linkerScripts:Record<string,string>}}) => Promise<PlatformCompileConfig>} resolveCompileConfig
- * @property {(context: {host:import('../index.js').WicroHostAdapter,board:BoardDescriptor,project:string,projectManifest:Record<string,unknown>,compiledObjects:Record<string,Uint8Array>,sdk:{files:Record<string,string|Uint8Array>,includeDirs:string[],archives:Record<string,Uint8Array>,linkerScripts:Record<string,string>}}) => Promise<PlatformLinkPlan>} prepareLinkPlan
+ * @property {(context: {host:import('../index.js').WicroHostAdapter,board:BoardDescriptor,project:string,projectManifest:Record<string,unknown>,compiledObjects:Record<string,Uint8Array>,frameworkLibraries?:string[],sdk:{files:Record<string,string|Uint8Array>,includeDirs:string[],archives:Record<string,Uint8Array>,linkerScripts:Record<string,string>}}) => Promise<PlatformLinkPlan>} prepareLinkPlan
  */
 
 export class WicroPlatformRegistry {

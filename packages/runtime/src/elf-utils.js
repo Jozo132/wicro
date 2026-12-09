@@ -34,6 +34,8 @@ export const extractArchiveMember = (archive, memberPrefix) => {
     throw new Error('Invalid ar archive header');
   }
   let offset = 8;
+  /** @type {Uint8Array|undefined} */
+  let names;
   while (offset + 60 <= archive.length) {
     const rawName = asciiDecoder.decode(archive.subarray(offset, offset + 16)).trim();
     const size = Number.parseInt(asciiDecoder.decode(archive.subarray(offset + 48, offset + 58)).trim(), 10);
@@ -41,7 +43,18 @@ export const extractArchiveMember = (archive, memberPrefix) => {
     if (!Number.isFinite(size) || size < 0 || dataOffset + size > archive.length) {
       throw new Error(`Corrupt ar member header at offset ${offset}`);
     }
-    if (rawName.startsWith(memberPrefix)) {
+    let name = rawName;
+    if (rawName === '//') {
+      names = archive.subarray(dataOffset, dataOffset + size);
+    } else if (/^\/\d+$/.test(rawName)) {
+      const nameOffset = Number(rawName.slice(1));
+      if (!names || !Number.isSafeInteger(nameOffset) || nameOffset >= names.length) throw new Error('Invalid ar long member name');
+      let end = nameOffset;
+      while (end < names.length && names[end] !== 10 && names[end] !== 0) end++;
+      if (end === names.length) throw new Error('Invalid ar long member name');
+      name = asciiDecoder.decode(names.subarray(nameOffset, end)).replace(/\/$/, '');
+    }
+    if (name.startsWith(memberPrefix)) {
       const copy = new Uint8Array(size);
       copy.set(archive.subarray(dataOffset, dataOffset + size));
       return copy;

@@ -8,21 +8,25 @@ import { LibraryManager, inspectLibrary, assertNoPlatformIoHooks } from '../../r
  * @param {Record<string,any>} manifest
  * @param {{id:string,mcu:string,architecture:string,framework:string}} board
  * @param {import('../../registry/src/library-catalog.js').LibraryRelease[]} frameworkLibraries
+ * @param {string[]} projectSources
  */
-export const loadProjectLibraries = async (host, project, manifest, board, frameworkLibraries) => {
+export const loadProjectLibraries = async (host, project, manifest, board, frameworkLibraries, projectSources) => {
   /** @type {Record<string,string>} */
   const hookFiles = {};
   try { const value = await host.readFile(`${project}/platformio.ini`, { encoding: 'utf8' }); if (typeof value === 'string') hookFiles['platformio.ini'] = value; } catch { /* No PlatformIO project file. */ }
   assertNoPlatformIoHooks(hookFiles, manifest);
   if (manifest.libraries !== undefined && !Array.isArray(manifest.libraries)) throw new Error('wicro.json libraries must be an array');
-  if (!manifest.libraries?.length) return createLibraryCompilePlan([]);
+  if (!manifest.libraries?.length) {
+    const includes = new Set(projectSources.flatMap((source) => [...source.matchAll(/#\s*include\s*[<"]([^>"]+)[>"]/g)].map((match) => match[1])));
+    if (!frameworkLibraries.some((release) => (release.headers ?? ['Wire.h', 'SPI.h']).some((header) => includes.has(header)))) return createLibraryCompilePlan([]);
+  }
   if (!host.libraryStorage) throw new Error('Third-party libraries require a persistent libraryStorage host adapter');
   let lockText;
   try { lockText = await host.readFile(`${project}/wicro-libraries.lock.json`, { encoding: 'utf8' }); } catch { /* First dependency resolution. */ }
   const lock = typeof lockText === 'string' ? JSON.parse(lockText) : null;
   const architecture = /^ESP32/i.test(board.mcu) ? 'esp32' : /^ESP8266/i.test(board.mcu) ? 'esp8266' : /^STM32/i.test(board.mcu) ? 'stm32' : /^RP2/i.test(board.mcu) ? 'rp2040' : board.architecture;
   const manager = new LibraryManager({ storage: host.libraryStorage, fetch: host.fetch, offline: host.offline, target: board.id, architecture, framework: board.framework, frameworkLibraries, resolveArtifactUrl: host.resolveLibraryArtifact, control: host.downloadControl, progress: host.downloadProgress });
-  const installed = await manager.ensureProject(manifest.libraries, lock);
+  const installed = await manager.ensureProject(manifest.libraries ?? [], lock, projectSources);
   await host.writeFile(`${project}/wicro-libraries.lock.json`, JSON.stringify(installed.lock, null, 2));
   return createLibraryCompilePlan(installed.installed);
 };

@@ -59,7 +59,7 @@ export class WicroBuildClient {
   }
 
   /**
-   * @param {{boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[]}} options
+  * @param {{boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[],debugWasi?:boolean}} options
    * @param {(event:BuildProgress)=>void} [onProgress]
    */
   build(options, onProgress) {

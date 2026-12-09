@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWicroEngine, ESP32_C3_ARDUINO_RECIPE, prepareEsp32C3LinkerScripts } from '../src/index.js';
+import { prepareEsp32C3NestedExceptionHeader } from '../src/platform/esp32.js';
 
 const files = new Map([
   ['registry/esp8266/package.json', JSON.stringify({
@@ -196,4 +197,14 @@ test('prepareEsp32C3LinkerScripts preserves assertions while adapting for LLD', 
   assert.ok(prepared.sectionsLd.includes('ASSERT(_flash_rodata_dummy_start == ORIGIN(default_rodata_seg)'));
   assert.ok(prepared.sectionsLd.includes('/DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) }'));
   assert.ok(prepared.sectionsLd.indexOf('.iram0.text_end') < prepared.sectionsLd.indexOf('.dram0.dummy'));
+});
+
+test('ESP32 C++ compatibility overlay preserves exceptions when enabled and fails on unknown headers', () => {
+  const source = 'extern "C++" {\nthrow _Nested_exception<__remove_cvref_t<_Tp>>{std::forward<_Tp>(__t)};\nthrow _Nested_exception<_Up>{std::forward<_Tp>(__t)};\nthrow std::forward<_Tp>(__t);\nthrow std::forward<_Tp>(__t);\n}';
+  const patched = prepareEsp32C3NestedExceptionHeader(source);
+  assert.match(patched, /#if defined\(__cpp_exceptions\)/);
+  assert.match(patched, /#define WICRO_NESTED_THROW\(\.\.\.\) throw __VA_ARGS__/);
+  assert.match(patched, /#define WICRO_NESTED_THROW\(\.\.\.\) std::terminate\(\)/);
+  assert.equal((patched.match(/WICRO_NESTED_THROW\(/g) ?? []).length, 6);
+  assert.throws(() => prepareEsp32C3NestedExceptionHeader('unexpected header'), /Unsupported/);
 });

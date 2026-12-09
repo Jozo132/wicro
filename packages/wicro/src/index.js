@@ -190,16 +190,32 @@ export const main = async (args = []) => {
       }
 
       let framework = 'arduino';
+      let board = 'arduino-uno-original';
+      /** @type {string|undefined} */ let platformIoIni;
       try {
-        await fs.readFile(resolve(target, 'platformio.ini'), 'utf8');
-        framework = 'platformio';
-      } catch {
-        // No platformio.ini means the imported project uses the Arduino workflow.
+        platformIoIni = await fs.readFile(resolve(target, 'platformio.ini'), 'utf8');
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+      }
+      if (platformIoIni !== undefined) {
+        let settings;
+        try { settings = await import('../../core/src/platformio-settings.js'); }
+        catch (error) {
+          if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ERR_MODULE_NOT_FOUND') throw error;
+          const vendorSpecifier = '../vendor/core/src/platformio-settings.js';
+          settings = await import(vendorSpecifier);
+        }
+        const translated = settings.applyPlatformIoSettings({}, platformIoIni);
+        if (!translated.board) throw new Error('PlatformIO project must specify a board');
+        const targetBoard = await findRegistryManifest(translated.board);
+        if (targetBoard.manifest.kind !== 'board') throw new Error(`Not a Wicro board: ${translated.board}`);
+        board = translated.board;
+        framework = translated.framework ?? 'arduino';
       }
 
       const manifest = {
         name: destinationName,
-        board: 'arduino-uno-original',
+        board,
         framework,
         toolchain: 'llvm-wasm'
       };

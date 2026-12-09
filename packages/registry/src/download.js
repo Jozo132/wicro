@@ -29,10 +29,11 @@ export class DownloadControl {
  * in-session pause/resume. Retained bytes are reused only with a strong ETag and
  * a validated HTTP 206 response; unsupported ranges restart instead of mixing data.
  * @param {string} url
- * @param {{fetch?:typeof fetch,name?:string,progress?:(event:DownloadProgress)=>void,control?:DownloadControl,inactivityTimeoutMs?:number}} [options]
+ * @param {{fetch?:typeof fetch,name?:string,progress?:(event:DownloadProgress)=>void,control?:DownloadControl,inactivityTimeoutMs?:number,maxBytes?:number}} [options]
  * @returns {Promise<Uint8Array>}
  */
 export const downloadBytes = async (url, options = {}) => {
+  if (options.maxBytes !== undefined && (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0)) throw new Error('Invalid download size limit');
   const control = options.control ?? new DownloadControl(), name = options.name ?? url;
   /** @type {Uint8Array[]} */ let chunks = [];
   let received = 0, total = 0, etag = '', rangeSupported = false, activeMs = 0, lastProgress = 0, started = 0;
@@ -59,6 +60,7 @@ export const downloadBytes = async (url, options = {}) => {
       const offset = etag && rangeSupported ? received : 0;
       if (!offset && received) { chunks = []; received = 0; activeMs = 0; progress('restarting', true); }
       /** @type {ReadableStreamDefaultReader<Uint8Array>|undefined} */ let reader;
+      let completed = false;
       try {
         control.check();
         /** @type {Response} */
@@ -77,6 +79,10 @@ export const downloadBytes = async (url, options = {}) => {
           total = Number(response.headers.get('content-length') ?? 0) || 0;
           // Fetch may transparently decompress bodies; encoded lengths are not byte totals.
           if (response.headers.get('content-encoding')) total = 0;
+          if (options.maxBytes && total > options.maxBytes) {
+            await response.body?.cancel();
+            throw new Error('Download exceeds size limit');
+          }
           etag = /^".*"$/.test(responseTag) ? responseTag : '';
           rangeSupported = response.headers.get('accept-ranges') === 'bytes';
         }
@@ -85,11 +91,15 @@ export const downloadBytes = async (url, options = {}) => {
         if (reader) {
           for (;;) {
             const result = await reader.read(); touch(); control.check();
-            if (result.done) break;
-            chunks.push(result.value); received += result.value.byteLength; progress('downloading');
+            if (result.done) { completed = true; break; }
+            received += result.value.byteLength;
+            if (options.maxBytes && received > options.maxBytes) throw new Error('Download exceeds size limit');
+            chunks.push(result.value); progress('downloading');
           }
         } else {
-          const bytes = new Uint8Array(await response.arrayBuffer()); chunks.push(bytes); received += bytes.length;
+          const bytes = new Uint8Array(await response.arrayBuffer()); received += bytes.length;
+          if (options.maxBytes && received > options.maxBytes) throw new Error('Download exceeds size limit');
+          chunks.push(bytes);
         }
         if (control.state === 'paused') continue;
         if (total && received !== total) throw new Error('Incomplete download body');
@@ -102,7 +112,7 @@ export const downloadBytes = async (url, options = {}) => {
         throw new Error(`Download failed at ${url}: ${error instanceof Error ? error.message : String(error)}. In browsers, check the remote server's CORS policy (Access-Control-Allow-Origin), redirects, CSP connect-src, and network access.`);
       } finally {
         clearTimeout(timer); activeMs += Date.now() - started; started = 0;
-        if (controller.signal.aborted) await reader?.cancel().catch(() => {});
+        if (!completed || controller.signal.aborted) await reader?.cancel().catch(() => {});
         reader?.releaseLock(); control.active = null;
       }
     }

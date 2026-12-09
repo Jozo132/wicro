@@ -4,7 +4,7 @@ import { downloadBytes } from './download.js';
 import { sha256Bytes } from './sdk.js';
 
 /** @typedef {{provider:'arduino'|'platformio'|'files'|'archive',name:string,version?:string,owner?:string,url?:string,sha256?:string,archiveType?:'zip'|'tar.gz'}} LibraryRequest */
-/** @typedef {{id:string,provider:LibraryRequest['provider'],name:string,owner?:string,version:string,description?:string,license?:string,architectures?:string[],url?:string,sha256:string,archiveType?:'zip'|'tar.gz',files?:Record<string,{url:string,sha256:string}>,dependencies?:Array<{name:string,version?:string,owner?:string}>}} LibraryRelease */
+/** @typedef {{id:string,provider:LibraryRequest['provider'],name:string,owner?:string,version:string,description?:string,license?:string,architectures?:string[],headers?:string[],url?:string,sha256:string,archiveType?:'zip'|'tar.gz',files?:Record<string,{url:string,sha256:string}>,dependencies?:Array<{name:string,version?:string,owner?:string}>}} LibraryRelease */
 
 /** Preserve upstream labels such as PlatformIO 2.8, while comparing as SemVer. @param {string} value */
 export const librarySemver = (value) => valid(value) ?? (/^\d+(?:\.\d+){0,2}$/.test(value) ? coerce(value)?.version ?? null : null);

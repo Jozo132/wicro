@@ -267,10 +267,10 @@ export const parseLibraryJson = (text) => {
 /** @param {string} text */
 export const parsePlatformIoIni = (text) => {
   /** @type {Record<string,Record<string,string>>} */
-  const sections = {};
+  const sections = Object.create(null);
   let section = 'default';
   let lastKey = '';
-  sections[section] = {};
+  sections[section] = Object.create(null);
 
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -283,7 +283,7 @@ export const parsePlatformIoIni = (text) => {
     if (sectionMatch) {
       section = sectionMatch[1] ?? 'default';
       lastKey = '';
-      sections[section] ??= {};
+      sections[section] ??= Object.create(null);
       continue;
     }
     const separator = line.indexOf('=');

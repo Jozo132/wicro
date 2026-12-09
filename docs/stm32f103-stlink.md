@@ -105,7 +105,7 @@ node --test tests/stm32f103-hardware.test.js
 
 This opt-in command replaces application flash on the explicitly selected target.
 Normal tests skip hardware writes. Acceptance covers CLI build/upload/readback,
-65 seconds of live nonce challenges with increasing sequence/timer/heartbeat,
+5 seconds of live nonce challenges with increasing sequence/timer/heartbeat,
 running CPU state, both GPIO output-register states, reset recovery, preservation
 of untouched flash and option bytes, flash-controller locking, and an identical
 offline rebuild. The original complete reported 64 KiB flash backup and raw

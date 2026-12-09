@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { elfToBin } from '../src/elf-utils.js';
+import { elfToBin, extractArchiveMember } from '../src/elf-utils.js';
+
+test('ar archive extraction resolves GNU long member names', () => {
+  const encoder = new TextEncoder();
+  /** @param {string} name @param {string} body */
+  const member = (name, body) => `${name.padEnd(16)}${''.padEnd(12)}${''.padEnd(6)}${''.padEnd(6)}${''.padEnd(8)}${String(body.length).padEnd(10)}\`\n${body}${body.length % 2 ? '\n' : ''}`;
+  const archive = encoder.encode(`!<arch>\n${member('//', 'crypto_ops.c.obj/\n')}${member('short.o/', 'one')}${member('/0', 'two')}`);
+  assert.equal(new TextDecoder().decode(extractArchiveMember(archive, 'short.o')), 'one');
+  assert.equal(new TextDecoder().decode(extractArchiveMember(archive, 'crypto_ops.c.obj')), 'two');
+  const invalid = encoder.encode(`!<arch>\n${member('//', 'name/\n')}${member('/99', 'bad')}`);
+  assert.throws(() => extractArchiveMember(invalid, 'name'), /Invalid ar long member name/);
+});
 
 test('ARM ELF RAM initializers are placed at the PT_LOAD flash address', async () => {
   // ELF32 format fixture: vectors in flash, .data VMA in RAM and LMA in flash.

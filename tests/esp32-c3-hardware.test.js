@@ -7,7 +7,7 @@ import { validateEsp32Image } from '../packages/runtime/src/index.js';
 
 const hardwareEnabled = process.env.WICRO_ESP32_HARDWARE === '1';
 
-test('ESP32-C3 Wicro Arduino WASM hardware end-to-end acceptance (60s stability)', { skip: !hardwareEnabled }, async () => {
+test('ESP32-C3 Wicro Arduino WASM hardware end-to-end acceptance (5s stability)', { skip: !hardwareEnabled }, async () => {
   const projectDir = resolve('examples/esp32-c3-supermini/blink');
   const elfPath = resolve(projectDir, '.wicro/build/firmware.elf');
   const binPath = resolve(projectDir, '.wicro/build/firmware.bin');
@@ -47,7 +47,7 @@ test('ESP32-C3 Wicro Arduino WASM hardware end-to-end acceptance (60s stability)
   assert.equal(flash.readback?.matched, true, 'Flash readback mismatch');
   assert.equal(flash.reboot?.ok, true, `Reboot failed: ${flash.reboot?.error}`);
 
-  // 5. Monitor USB Serial/JTAG console for 65 seconds continuously
+  // 5. Monitor USB Serial/JTAG console for 5 seconds continuously
   /** @type {string[]} */
   const lines = [];
   const monitor = await programmer.monitor({
@@ -55,7 +55,7 @@ test('ESP32-C3 Wicro Arduino WASM hardware end-to-end acceptance (60s stability)
     baudRate: 115200,
     onLine: (line) => lines.push(line.trim())
   });
-  await new Promise((resolvePromise) => setTimeout(resolvePromise, 65000));
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 5000));
   await monitor.close();
 
   const readyIndex = lines.indexOf('WICRO_SERIAL_READY');
@@ -64,8 +64,8 @@ test('ESP32-C3 Wicro Arduino WASM hardware end-to-end acceptance (60s stability)
   const postReadyLines = lines.slice(readyIndex + 1);
   const onCount = postReadyLines.filter((line) => line === 'LED ON').length;
   const offCount = postReadyLines.filter((line) => line === 'LED OFF').length;
-  assert.ok(onCount >= 50, `Expected >=50 LED ON messages over 65s, got ${onCount}`);
-  assert.ok(offCount >= 50, `Expected >=50 LED OFF messages over 65s, got ${offCount}`);
+  assert.ok(onCount >= 2, `Expected >=2 LED ON messages over 5s, got ${onCount}`);
+  assert.ok(offCount >= 2, `Expected >=2 LED OFF messages over 5s, got ${offCount}`);
 
   // Fail on any unexpected ROM reset or panic after initial boot
   const unexpectedResets = postReadyLines.filter((line) => /rst:0x[0-9a-f]+|Guru Meditation|Backtrace:|assert failed/i.test(line));

@@ -8,7 +8,8 @@
     "wicro": "./bin/wicro.js"
   },
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./node-build": "./src/node-build.js"
   },
   "files": [
     "bin",

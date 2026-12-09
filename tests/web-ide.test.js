@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -65,6 +66,54 @@ const launchChromium = async () => {
     }
   }
 };
+
+test('Nano firmware matches between Node and Chromium without PlatformIO', { timeout: 180_000 }, async (t) => {
+  if (!await fileExists(llvmPath) || !await fileExists(resolve('dist/assets/avr-arduino-sdk-1.0.0.zip'))) {
+    t.skip('Requires the verified LLVM compiler and AVR SDK development artifacts');
+    return;
+  }
+  const cli = spawnSync(process.execPath, ['packages/wicro/bin/wicro.js', 'build', '--project=examples/arduino-nano/heartbeat', '--offline', '--json'], { encoding: 'utf8', timeout: 120_000 });
+  assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+  const result = JSON.parse(cli.stdout);
+  const expected = createHash('sha256').update(await readFile(result.bin)).digest('hex');
+  const compiler = JSON.parse(await readFile('registry/llvm-wasm/package.json', 'utf8'));
+  const { proc, baseUrl } = await startViteServer(5200 + Math.floor(Math.random() * 500));
+  /** @type {import('playwright').Browser | null} */
+  let browser = null;
+  try {
+    browser = await launchChromium();
+    const context = await browser.newContext();
+    await context.route('**/api/asset-download?*', async (route) => {
+      const source = new URL(route.request().url()).searchParams.get('url');
+      if (source === compiler.artifacts.clang.url) {
+        await route.fulfill({ path: llvmPath, contentType: 'application/wasm' });
+      } else await route.continue();
+    });
+    const page = await context.newPage();
+    let wasiLogCount = 0;
+    page.on('console', (message) => { if (message.text().includes('wasi:')) wasiLogCount += 1; });
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => /** @type {any} */ (window).__wicroIde?.store.examples.length > 0);
+    await page.selectOption('#wicro-example', 'arduino-nano/heartbeat');
+    const build = await page.evaluate(async () => {
+      const ide = /** @type {any} */ (window).__wicroIde;
+      const result = await ide.runBuild();
+      if (!result?.ok) return { ok: false, logs: ide.store.compilerLogs, hash: '' };
+      const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(result.artifacts.bin));
+      return { ok: true, logs: [], hash: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('') };
+    });
+    assert.equal(build.ok, true, JSON.stringify(build.logs));
+    assert.equal(build.hash, expected);
+    assert.equal(wasiLogCount, 0);
+    const trace = page.waitForEvent('console', { predicate: (message) => message.text().includes('wasi:'), timeout: 10_000 });
+    const tracedBuild = await page.evaluate(async () => {
+      const ide = /** @type {any} */ (window).__wicroIde;
+      return ide.buildClient.build({ boardId: ide.store.boardId, framework: ide.store.framework, projectFiles: ide.store.snapshotFiles(), offline: true, debugWasi: true });
+    });
+    await trace;
+    assert.equal(tracedBuild.ok, true, JSON.stringify(tracedBuild.diagnostics));
+  } finally { await browser?.close(); proc.kill('SIGKILL'); }
+});
 
 test('Browser IDE: UI, project explorer, Monaco editor, WASM ESP32-C3 build, diagnostics, and offline OPFS rebuild', async (t) => {
   const hasLlvm = await fileExists(llvmPath);

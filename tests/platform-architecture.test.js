@@ -17,8 +17,140 @@ import { BrowserLlvmWasmToolchain, buildWasiDirectoryMap } from '../packages/run
 import { NodeSdkStorage, defaultWicroCacheDirectory } from '../packages/registry/src/node-cache.js';
 import { SdkLifecycleManager, sha256Bytes } from '../packages/registry/src/sdk.js';
 import { CompilerAssetManager } from '../packages/registry/src/compiler-assets.js';
+import { applyPlatformIoSettings } from '../packages/core/src/platformio-settings.js';
+import { buildNodeProject } from '../packages/wicro/src/node-build.js';
 
 const llvmPath = resolve('toolchain/llvm-wasm/cache/llvm.wasm');
+
+test('PlatformIO settings translate registry dependencies and reject unsupported behavior', () => {
+  const project = { board: 'esp32-c3-supermini', framework: 'arduino' };
+  const result = applyPlatformIoSettings(project, '[env]\nbuild_flags = -DBASE=1\n[env:demo]\nboard = lolin_c3_mini\nframework = arduino\nbuild_flags = ${env.build_flags} -DVALUE=42\nlib_deps =\n  knolleary/PubSubClient@^2.8\n');
+  assert.deepEqual(result.build.flags, ['-DBASE=1', '-DVALUE=42']);
+  assert.deepEqual(result.libraries, [{ provider: 'platformio', owner: 'knolleary', name: 'PubSubClient', version: '^2.8' }]);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nextra_scripts = pre:unsafe.py'), /hooks/);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nbuild_flags = !command'), /command-generated/);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nboard_build.partitions = custom.csv'), /Unsupported PlatformIO setting/);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nlib_deps = https://example.com/library.git'), /Unsupported PlatformIO library/);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nbuild_flags = ${sysenv.SECRET}'), /Unsupported or cyclic/);
+  assert.throws(() => applyPlatformIoSettings(project, '[env:demo]\nboard = another-board'), /does not match/);
+});
+
+test('Node and browser WASM compilers honor imported PlatformIO macros', async () => {
+  const board = await readFile('registry/stm32f103cb/package.json', 'utf8');
+  const startup = await readFile('examples/stm32f103cb/bare-metal-blink/startup.c', 'utf8');
+  const linker = await readFile('examples/stm32f103cb/bare-metal-blink/stm32f103cb.ld', 'utf8');
+  const entries = /** @type {[string, string|Uint8Array][]} */ ([
+    ['registry/stm32f103cb/package.json', board],
+    ['project/wicro.json', JSON.stringify({ board: 'stm32f103cb', framework: 'bare-metal', build: { sources: ['main.c'] } })],
+    ['project/platformio.ini', '[env:firmware]\nboard = stm32f103cb\nbuild_flags = -DWICRO_PLATFORMIO_TEST=42\n'],
+    ['project/main.c', '#if WICRO_PLATFORMIO_TEST != 42\n#error Missing PlatformIO macro\n#endif\nint main(void) { for (;;) {} }'],
+    ['project/startup.c', startup],
+    ['project/stm32f103cb.ld', linker]
+  ]);
+  const module = await WebAssembly.compile(Uint8Array.from(await readFile(llvmPath)).buffer);
+  const toolchains = [new LlvmWasmToolchain({ llvmPath }), new BrowserLlvmWasmToolchain({ loadModule: async () => module })];
+  for (const toolchain of toolchains) {
+    const result = await createWicroEngine({ host: createMemoryHost(new Map(entries)), toolchain }).execute({ command: 'build', project: 'project' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+});
+
+test('public Node build API compiles with WASM and honors PlatformIO macros', async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-node-api-'));
+  try {
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'stm32f103cb', framework: 'bare-metal', build: { sources: ['main.c'] } }));
+    await writeFile(join(project, 'platformio.ini'), '[env:firmware]\nboard = stm32f103cb\nbuild_flags = -DWICRO_PLATFORMIO_TEST=42\n');
+    await writeFile(join(project, 'main.c'), '#if WICRO_PLATFORMIO_TEST != 42\n#error Missing PlatformIO macro\n#endif\nint main(void) { for (;;) {} }');
+    await writeFile(join(project, 'startup.c'), await readFile('examples/stm32f103cb/bare-metal-blink/startup.c'));
+    await writeFile(join(project, 'stm32f103cb.ld'), await readFile('examples/stm32f103cb/bare-metal-blink/stm32f103cb.ld'));
+    const result = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test('ESP32-C3 Wi-Fi firmware links with individually cached SDK archives', { skip: process.env.WICRO_ESP32_BUILD !== '1', timeout: 120000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-esp32-wifi-'));
+  try {
+    await mkdir(join(project, 'src'));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'esp32-c3-supermini', framework: 'arduino' }));
+    await writeFile(join(project, 'src/main.cpp'), '#include <WiFi.h>\nstatic_assert(__is_same(int32_t, long), "ESP32 int32 ABI");\nstatic_assert(__is_same(uint32_t, unsigned long), "ESP32 uint32 ABI");\nstatic_assert(__is_same(int_least32_t, long), "ESP32 least32 ABI");\nstatic_assert(__is_same(uint_least32_t, unsigned long), "ESP32 unsigned least32 ABI");\nstatic_assert(__is_same(int_fast32_t, int), "ESP32 fast32 ABI");\nvoid setup() { WiFi.mode(WIFI_STA); IPAddress address(uint32_t(1)); }\nvoid loop() {}\n');
+    const result = await buildNodeProject({ project, llvmPath, offline: process.env.WICRO_OFFLINE === '1' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(/** @type {{bin?:string}} */ (result.value).bin);
+    const elf = await readFile(/** @type {{elf:string}} */ (result.value).elf);
+    const sectionTable = elf.readUInt32LE(32);
+    const sectionSize = elf.readUInt16LE(46);
+    const sectionCount = elf.readUInt16LE(48);
+    const section = (/** @type {number} */ index) => sectionTable + index * sectionSize;
+    let found = false;
+    for (let index = 0; index < sectionCount; index++) {
+      const header = section(index);
+      if (elf.readUInt32LE(header + 4) !== 2) continue;
+      const start = elf.readUInt32LE(header + 16);
+      const end = start + elf.readUInt32LE(header + 20);
+      const strings = elf.readUInt32LE(section(elf.readUInt32LE(header + 24)) + 16);
+      const entrySize = elf.readUInt32LE(header + 36);
+      for (let entry = start; entry < end; entry += entrySize) {
+        const name = strings + elf.readUInt32LE(entry);
+        if (elf.toString('utf8', name, elf.indexOf(0, name)) !== 'g_wifi_default_wpa_crypto_funcs') continue;
+        const symbolSection = section(elf.readUInt16LE(entry + 14));
+        assert.equal(elf.readUInt32LE(symbolSection + 4), 1, 'Wi-Fi crypto table must be initialized data, not BSS');
+        const table = elf.readUInt32LE(symbolSection + 16) + elf.readUInt32LE(entry + 4) - elf.readUInt32LE(symbolSection + 12);
+        assert.equal(elf.readUInt32LE(table), 108, 'Wi-Fi crypto table size');
+        assert.equal(elf.readUInt32LE(table + 4), 1, 'Wi-Fi crypto table version');
+        found = true;
+      }
+    }
+    assert.ok(found, 'Wi-Fi crypto table symbol must be linked');
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test('ESP32-C3 Wi-Fi firmware matches between Node and browser WASM', { skip: process.env.WICRO_ESP32_BUILD !== '1', timeout: 180000 }, async () => {
+  const cache = defaultWicroCacheDirectory();
+  const sdk = join(cache, 'esp32-c3-sdk-4.20017.260907');
+  const sdkPrefix = 'sdk-cache/esp32-c3';
+  /** @type {Array<[string,Uint8Array]>} */ const sdkFiles = [];
+  const collect = async (/** @type {string} */ relative) => {
+    for (const entry of await readdir(join(sdk, relative), { withFileTypes: true })) {
+      const path = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await collect(path);
+      else if (entry.isFile()) sdkFiles.push([path, await readFile(join(sdk, path))]);
+    }
+  };
+  await collect('');
+  /** @type {Array<[string,string|Uint8Array]>} */
+  const entries = [
+    ['registry/esp32-c3-supermini/package.json', await readFile('registry/esp32-c3-supermini/package.json', 'utf8')],
+    ['registry/arduino-esp32-network/package.json', await readFile('registry/arduino-esp32-network/package.json', 'utf8')],
+    ['registry/arduino-esp32-buses/package.json', await readFile('registry/arduino-esp32-buses/package.json', 'utf8')],
+    ['project/wicro.json', JSON.stringify({ board: 'esp32-c3-supermini', framework: 'arduino' })],
+    ['project/src/main.cpp', '#include <WiFi.h>\nstatic_assert(__is_same(int32_t, long), "ESP32 int32 ABI");\nstatic_assert(__is_same(uint32_t, unsigned long), "ESP32 uint32 ABI");\nstatic_assert(__is_same(int_least32_t, long), "ESP32 least32 ABI");\nstatic_assert(__is_same(uint_least32_t, unsigned long), "ESP32 unsigned least32 ABI");\nstatic_assert(__is_same(int_fast32_t, int), "ESP32 fast32 ABI");\nvoid setup() { WiFi.mode(WIFI_STA); IPAddress address(uint32_t(1)); }\nvoid loop() {}\n']
+  ];
+  const browserStore = new Map([...entries, ...sdkFiles.map(([name, bytes]) => /** @type {[string,Uint8Array]} */ ([`${sdkPrefix}/${name}`, bytes]))]);
+  const nodeStore = new Map(entries);
+  const storage = new NodeSdkStorage({ root: cache });
+  const nodeHost = { ...createMemoryHost(nodeStore), host: /** @type {'node'} */ ('node'), libraryStorage: storage, sdkCacheDirectory: sdk, offline: true,
+    readFile: async (/** @type {string} */ path, /** @type {{encoding?:'utf8'|'binary'}|undefined} */ options) => path.startsWith(`${sdk}/`) ? (options?.encoding === 'utf8' ? readFile(path, 'utf8') : readFile(path)) : createMemoryHost(nodeStore).readFile(path, options),
+    readdir: async (/** @type {string} */ path) => path === sdk || path.startsWith(`${sdk}/`) ? readdir(path) : createMemoryHost(nodeStore).readdir(path) };
+  const browserHost = { ...createMemoryHost(browserStore), libraryStorage: storage, sdkCacheDirectory: sdkPrefix, offline: true };
+  const module = await WebAssembly.compile(await readFile(llvmPath));
+  const directory = buildWasiDirectoryMap(sdkFiles);
+  const node = createWicroEngine({ host: nodeHost, toolchain: new LlvmWasmToolchain({ llvmPath }) });
+  const browser = createWicroEngine({ host: browserHost, toolchain: new BrowserLlvmWasmToolchain({ loadModule: async () => module, resolvePreopen: async () => directory }) });
+  for (const engine of [node, browser]) {
+    const result = await engine.execute({ command: 'build', project: 'project' });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  }
+  for (const extension of ['elf', 'bin']) {
+    const nodeImage = /** @type {Uint8Array} */ (nodeStore.get(`project/.wicro/build/firmware.${extension}`));
+    const browserImage = /** @type {Uint8Array} */ (browserStore.get(`project/.wicro/build/firmware.${extension}`));
+    assert.equal(Buffer.compare(nodeImage, browserImage), 0);
+  }
+});
 
 /** @param {Map<string, string|Uint8Array>} store */
 const createMemoryHost = (store) => ({

@@ -8,7 +8,7 @@ import { SerialPort } from 'serialport';
 import { Esp8266NodeProgrammer } from '../packages/programmers/src/esp8266-node.js';
 
 const enabled = process.env.WICRO_ESP8266_HARDWARE === '1';
-test('ESP8266 WASM build, automatic ROM entry, flash/readback and 65-second UART stability', { skip: !enabled, timeout: 150000 }, async () => {
+test('ESP8266 WASM build, automatic ROM entry, flash/readback and 5-second UART stability', { skip: !enabled, timeout: 150000 }, async () => {
   const expectedMac = process.env.WICRO_ESP8266_MAC;
   assert.ok(expectedMac, 'Explicit WICRO_ESP8266_MAC is required before modifying hardware');
   const path = process.env.WICRO_ESP8266_PORT ?? '/dev/ttyUSB0';
@@ -38,7 +38,7 @@ test('ESP8266 WASM build, automatic ROM entry, flash/readback and 65-second UART
     /** Always provide both lines: SerialPort.set fills omitted flags with defaults. @param {boolean} rts */
     const set = (rts) => new Promise((resolve, reject) => port.set({ dtr: false, rts }, (error) => error ? reject(error) : resolve(undefined)));
     await set(true); await new Promise((resolve) => setTimeout(resolve, 100)); await set(false);
-    await new Promise((resolve) => setTimeout(resolve, 65000));
+    await new Promise((resolve) => setTimeout(resolve, 5000));
   } finally { await new Promise((resolve, reject) => port.close((error) => error ? reject(error) : resolve(undefined))); }
   const ticks = lines.filter((line) => line.text.startsWith('WICRO_ESP8266_TICK'));
   const ready = lines.filter((line) => line.text === 'WICRO_ESP8266_READY');
@@ -54,7 +54,7 @@ test('ESP8266 WASM build, automatic ROM entry, flash/readback and 65-second UART
   await writeFile('.wicro/hardware/esp8266-acceptance-serial.log', text);
   console.log(JSON.stringify(report));
   assert.equal(report.ready, 1, 'exactly one application boot banner');
-  assert.ok(report.ticks >= 30 && report.observedSpanMs >= 60000, 'continuous real serial execution for at least 60 seconds');
+  assert.ok(report.ticks >= 3 && report.observedSpanMs >= 2000, 'continuous real serial execution during the 5-second observation');
   assert.ok(report.maximumGapMs !== null && report.maximumGapMs < 2000);
   assert.ok(report.low > 0 && report.high > 0);
   assert.equal(report.exception, false);

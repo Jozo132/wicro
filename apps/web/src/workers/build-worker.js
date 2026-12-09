@@ -360,7 +360,7 @@ const remapDiagnostics = (diagnostics, sourceMap, defaultFile = 'main/main.ino')
 /**
  * Build a complete project using the canonical `createWicroEngine` + `BrowserLlvmWasmToolchain`.
  * @param {string} requestId
- * @param {{origin:string,boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[]}} payload
+ * @param {{origin:string,boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[],debugWasi?:boolean}} payload
  */
 const handleBuild = async (requestId, payload) => {
   const startedAt = Date.now();
@@ -456,7 +456,8 @@ const handleBuild = async (requestId, payload) => {
 
   const toolchain = new BrowserLlvmWasmToolchain({
     loadModule: async () => compiler.module,
-    objectCache: incrementalObjectCache,
+    objectCache: payload.debugWasi ? new Map() : incrementalObjectCache,
+    debugWasi: payload.debugWasi,
     resolvePreopen: async (virtualPath, hostPath) => {
       if (virtualPath === '/sdk' && boardSdk && hostPath === sdkPrefix) {
         return boardSdk.sdk.wasiDir;

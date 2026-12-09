@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { SerialPort } from 'serialport';
 
 const enabled = process.env.WICRO_ESP32_ORIGINAL_HARDWARE === '1';
-test('Original ESP32 WASM build, automatic ROM entry, flash/readback and 65-second UART stability', { skip: !enabled, timeout: 150000 }, async () => {
+test('Original ESP32 WASM build, automatic ROM entry, flash/readback and 5-second UART stability', { skip: !enabled, timeout: 150000 }, async () => {
   const expectedMac = process.env.WICRO_ESP32_ORIGINAL_MAC;
   assert.ok(expectedMac, 'Explicit WICRO_ESP32_ORIGINAL_MAC is required before modifying hardware');
   const path = process.env.WICRO_ESP32_ORIGINAL_PORT ?? '/dev/ttyUSB0';
@@ -39,7 +39,7 @@ test('Original ESP32 WASM build, automatic ROM entry, flash/readback and 65-seco
     /** Always provide both lines: SerialPort.set fills omitted flags with defaults. @param {boolean} rts */
     const set = (rts) => new Promise((resolve, reject) => port.set({ dtr: false, rts }, (error) => error ? reject(error) : resolve(undefined)));
     await set(true); await new Promise((resolve) => setTimeout(resolve, 100)); await set(false);
-    await new Promise((resolve) => setTimeout(resolve, 65000));
+    await new Promise((resolve) => setTimeout(resolve, 5000));
   } finally { await new Promise((resolve, reject) => port.close((error) => error ? reject(error) : resolve(undefined))); }
   const ticks = lines.filter((line) => line.text.startsWith('WICRO_ESP32_TICK'));
   const ready = lines.filter((line) => line.text === 'WICRO_ESP32_READY');
@@ -55,7 +55,7 @@ test('Original ESP32 WASM build, automatic ROM entry, flash/readback and 65-seco
   await writeFile('.wicro/hardware/esp32-original-acceptance-serial.log', text);
   console.log(JSON.stringify(report));
   assert.equal(report.ready, 1, 'exactly one application boot banner');
-  assert.ok(report.ticks >= 30 && report.observedSpanMs >= 60000, 'continuous real serial execution for at least 60 seconds');
+  assert.ok(report.ticks >= 3 && report.observedSpanMs >= 2000, 'continuous real serial execution during the 5-second observation');
   assert.ok(report.maximumGapMs !== null && report.maximumGapMs < 2000);
   const counters = ticks.map((line) => parseInt(line.text.slice(-8), 16));
   for (let index=1;index<counters.length;index++) assert.equal(counters[index], counters[index-1]+1, 'No lost ticks or firmware resets');

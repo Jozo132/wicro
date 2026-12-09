@@ -41,8 +41,42 @@ test('ZIP and TAR.GZ library extraction rejects traversal, truncation and declar
   assert.throws(() => extractLibraryArchive(tarGzip(files).slice(0, 30), 'tar.gz'));
   assert.throws(() => inspectLibrary({ 'library.json': encode.encode('{"name":"Generator","build":{"extraScript":"pre:generate.py"}}') }), /Python\/SCons/);
   assert.throws(() => assertNoPlatformIoHooks({ 'platformio.ini': '[env:board]\nextra_scripts =\n  pre:generate.py\n' }, {}), /pre\/post hooks/);
+  assert.throws(() => assertNoPlatformIoHooks({ 'platformio.ini': '[platformio]\nextra_configs = external.ini\n' }, {}), /extra_configs/);
+  assert.throws(() => assertNoPlatformIoHooks({ 'platformio.ini': '[env:board]\nbuild_flags =\n  !echo -DUNSAFE\n' }, {}), /command-generated/);
+  assert.doesNotThrow(() => assertNoPlatformIoHooks({ 'platformio.ini': '[env:board]\nbuild_flags = -DSAFE=1\n' }, {}));
   assert.throws(() => inspectLibrary({ 'library.json': encode.encode('{"build":{"srcFilter":"+<custom>"}}') }), /explicit Wicro recipe/);
   assert.deepEqual(inspectLibrary({ 'library.json': encode.encode('{"build":{"srcDir":"./src"}}'), 'src/Counter.c': encode.encode('int counter(void) { return 23; }') }).sourceFiles, ['src/Counter.c']);
+});
+
+test('framework providers follow project includes across lock reuse', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wicro-framework-libraries-'));
+  const contents = { '/first.h': '#include <Second.h>', '/second.h': '#pragma once' };
+  const server = createServer((request, response) => {
+    const body = contents[/** @type {keyof typeof contents} */ (request.url ?? '')];
+    if (body === undefined) { response.writeHead(404).end(); return; }
+    response.end(body);
+  });
+  try {
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+    /** @param {'First'|'Second'} name @param {'/first.h'|'/second.h'} path */
+    const provider = async (name, path) => {
+      const files = { [`src/${name}.h`]: { url: `${origin}${path}`, sha256: await sha256Bytes(encode.encode(contents[path])) } };
+      return { id: `framework/${name}`, provider: /** @type {const} */ ('files'), name, version: '1.0.0', headers: [`${name}.h`], files, sha256: await sha256Bytes(encode.encode(JSON.stringify(files))) };
+    };
+    const providers = [await provider('First', '/first.h'), await provider('Second', '/second.h')];
+    const manager = new LibraryManager({ storage: new NodeSdkStorage({ root }), frameworkLibraries: providers });
+    const initial = await manager.ensureProject([], null, ['#include <First.h>']);
+    assert.deepEqual(initial.installed.map((entry) => entry.release.name), ['First', 'Second']);
+    const changed = await manager.ensureProject([], initial.lock, ['#include <Second.h>']);
+    assert.deepEqual(changed.installed.map((entry) => entry.release.name), ['Second']);
+    const empty = await manager.ensureProject([], changed.lock, []);
+    assert.deepEqual(empty.installed, []);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('real HTTP catalogs and archives resolve dependencies, lock versions and survive offline/corrupt cache checks', async () => {

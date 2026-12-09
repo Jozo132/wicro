@@ -53,6 +53,6 @@ WICRO_RP2350_HARDWARE=1 WICRO_RP2350_SERIAL=CF6088FCDF03D1A3 \
 node --test tests/rp2350-hardware.test.js
 ```
 
-This checks both architectures, CLI uploads, 65 seconds of real USB challenges per architecture, another upload through each runtime's ROM hook, and identical offline rebuilds. Reports stay under ignored `.wicro/rp2350`; no downloaded SDKs, compiler binaries, firmware or backups are committed.
+This checks both architectures, CLI uploads, 5 seconds of real USB challenges per architecture, another upload through each runtime's ROM hook, and identical offline rebuilds. Reports stay under ignored `.wicro/rp2350`; no downloaded SDKs, compiler binaries, firmware or backups are committed.
 
 Protocol and register references are pinned to Raspberry Pi [Pico SDK 2.1.0](https://github.com/raspberrypi/pico-sdk/tree/2.1.0), including [PICOBIN definitions](https://github.com/raspberrypi/pico-sdk/blob/2.1.0/src/common/boot_picobin_headers/include/boot/picobin.h), [PICOBOOT](https://github.com/raspberrypi/pico-sdk/blob/2.1.0/src/common/boot_picoboot_headers/include/boot/picoboot.h), [RP2350 registers](https://github.com/raspberrypi/pico-sdk/tree/2.1.0/src/rp2350/hardware_regs/include/hardware/regs) and [ROM lookup](https://github.com/raspberrypi/pico-sdk/blob/2.1.0/src/rp2_common/pico_bootrom/include/pico/bootrom.h).

@@ -81,7 +81,8 @@ export class BrowserLlvmWasmToolchain {
    *   loadModule: () => Promise<WebAssembly.Module>,
    *   loadLinkerModule?: () => Promise<WebAssembly.Module>,
    *   resolvePreopen?: (virtualPath: string, hostPath: string) => Promise<Map<string, any>|undefined>,
-   *   objectCache?: Map<string, Uint8Array>
+  *   objectCache?: Map<string, Uint8Array>,
+  *   debugWasi?: boolean
    * }} options
    */
   constructor(options) {
@@ -91,6 +92,7 @@ export class BrowserLlvmWasmToolchain {
     this.loadModule = options.loadModule;
     this.loadLinkerModule = options.loadLinkerModule ?? options.loadModule;
     this.resolvePreopen = options.resolvePreopen;
+    this.debugWasi = options.debugWasi ?? false;
     /** @type {Map<string, Uint8Array>} */
     this.objectCache = options.objectCache ?? new Map();
   }
@@ -132,7 +134,7 @@ export class BrowserLlvmWasmToolchain {
       ConsoleStdout.lineBuffered((line) => { stderr += `${line}\n`; }),
       tmpDir,
       ...extraPreopens
-    ]);
+    ], { debug: this.debugWasi });
     const instance = await WebAssembly.instantiate(module, {
       wasi_snapshot_preview1: wasi.wasiImport
     });

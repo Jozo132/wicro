@@ -19,12 +19,13 @@ export const nanoArduinoPlatformAdapter = Object.freeze({
   matchesBoard: (board) => board.metadata.platform === 'arduino-nano-avr',
   async resolveCompileConfig({ host, projectManifest }) {
     const root = host.sdkCacheDirectory;
-    if (!root) throw new Error('Nano Arduino SDK is required; run scripts/package-nano-sdk.js and supply its verified distribution');
-    const names = JSON.parse(String(await host.readFile(`${root}/sources.json`, { encoding: 'utf8' })));
+    if (!root) throw new Error('The genuine AVR Arduino SDK is required');
+    const inventory = /** @type {string[]} */ (JSON.parse(String(await host.readFile(`${root}/inventory.json`, { encoding: 'utf8' }))));
+    const names = inventory.filter((name) => /^core\/[^/]+\.(c|cpp)$/.test(name) && !['core/CDC.cpp', 'core/USBCore.cpp', 'core/PluggableUSB.cpp'].includes(name));
     /** @type {Array<{name:string,source:string,language:'c'|'c++'}>} */
     const extraUnits = [];
     for (const name of names) {
-      const source = await host.readFile(`${root}/core/${name}`, { encoding: 'utf8' });
+      const source = await host.readFile(`${root}/${name}`, { encoding: 'utf8' });
       if (typeof source !== 'string') throw new Error(`Missing Arduino core source ${name}`);
       extraUnits.push({ name: `${name}.o`, source, language: name.endsWith('.cpp') ? 'c++' : 'c' });
     }
@@ -32,16 +33,16 @@ export const nanoArduinoPlatformAdapter = Object.freeze({
     return {
       compilerFlags: ['-std=gnu++11', '-Os', '-ffunction-sections', '-fdata-sections', '-fno-builtin', '-Wno-unknown-attributes', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', ...(build.flags ?? [])],
       defines: ['F_CPU=16000000L', 'ARDUINO=10819', 'ARDUINO_AVR_NANO', 'ARDUINO_ARCH_AVR', ...(build.defines ?? [])],
-      includeDirs: ['/sdk/core', '/sdk/variant', '/sdk/avr/include', '/sdk/gcc/include'], preopens: { '/sdk': root }, extraUnits
+      includeDirs: ['/sdk/core', '/sdk/variants/eightanaloginputs', '/sdk/avr/include', '/sdk/gcc/include'], preopens: { '/sdk': root }, extraUnits
     };
   },
   async prepareLinkPlan({ host, compiledObjects }) {
     const root = host.sdkCacheDirectory;
     if (!root) throw new Error('Nano Arduino SDK is missing');
-    const crt = await host.readFile(`${root}/lib/crtatmega328p.o`, { encoding: 'binary' });
+    const crt = await host.readFile(`${root}/lib/avr5/crtatmega328p.o`, { encoding: 'binary' });
     if (!(crt instanceof Uint8Array)) throw new Error('Genuine AVR C runtime startup is required');
     return { preObjects: { 'crt.o': crt }, objects: compiledObjects, preopens: { '/sdk': root },
-      archivePaths: ['libatmega328p.a', 'libc.a', 'libm.a', 'libgcc.a'].map((name) => `/sdk/lib/${name}`),
+      archivePaths: ['libatmega328p.a', 'libc.a', 'libm.a', 'libgcc.a'].map((name) => `/sdk/lib/avr5/${name}`),
       linkerScripts: { 'nano.ld': NANO_LINKER_SCRIPT }, entry: '__vectors', firmwareFormat: 'avr-bin' };
   }
 });

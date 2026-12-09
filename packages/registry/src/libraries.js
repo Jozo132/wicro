@@ -61,11 +61,13 @@ export const assertNoPlatformIoHooks = (files, config) => {
   if (files['platformio.ini']) {
     for (const section of Object.values(parsePlatformIoIni(files['platformio.ini']))) {
       if (section.extra_scripts?.trim()) throw new Error('platformio.ini declares extra_scripts: Python/SCons pre/post hooks are unsupported; port the required operations before building');
+      if (section.extra_configs?.trim()) throw new Error('platformio.ini declares extra_configs: external configuration files are unsupported');
+      if (Object.values(section).some((value) => value.split('\n').some((line) => line.trimStart().startsWith('!')))) throw new Error('platformio.ini command-generated configuration is unsupported');
     }
   }
 };
 
-/** Object-key and declaration order must not cause an existing lock to upgrade. @param {LibraryRequest[]} requests */
+  /** Object-key and declaration order must not cause an existing lock to upgrade. @param {LibraryRequest[]} requests */
 const requestIdentity = (requests) => JSON.stringify(requests.map((request) => JSON.stringify({ provider: request.provider, name: request.name, owner: request.owner ?? '', version: request.version ?? '*', url: request.url ?? '', sha256: request.sha256?.toLowerCase() ?? '', archiveType: request.archiveType ?? '' })).sort());
 
 export class LibraryManager {
@@ -153,14 +155,14 @@ export class LibraryManager {
     if (metadata.frameworks && this.framework && metadata.frameworks !== '*' && !(Array.isArray(metadata.frameworks) ? metadata.frameworks : [metadata.frameworks]).includes(this.framework)) throw new Error(`${release.name} does not support framework '${this.framework}'`);
   }
 
-  /** @param {LibraryRequest[]} requests @param {LibraryLock|null} [existing] */
-  async ensureProject(requests, existing = null) {
+  /** @param {LibraryRequest[]} requests @param {LibraryLock|null} [existing] @param {string[]} [projectSources] */
+  async ensureProject(requests, existing = null, projectSources = []) {
     if (!Array.isArray(requests)) throw new Error('wicro.json libraries must be an array of library declarations');
     /** @type {Map<string,{release:LibraryRelease,files:Record<string,Uint8Array>}>} */
     const installed = new Map();
     const target = `${this.target}:${this.framework ?? ''}:${this.frameworkLibraries.map((entry) => entry.sha256).join(',')}`;
     if (existing?.lockfileVersion === 1 && existing.target === target && requestIdentity(existing.requests) === requestIdentity(requests)) {
-      for (const release of existing.libraries) installed.set(release.id, { release, files: await this.load(release) });
+      for (const release of existing.libraries) if (!this.frameworkLibraries.some((framework) => framework.id === release.id)) installed.set(release.id, { release, files: await this.load(release) });
     } else {
       /** @param {LibraryRequest} request @returns {Promise<void>} */
       const visit = async (request) => {
@@ -178,9 +180,20 @@ export class LibraryManager {
         if (installed.size > 100) throw new Error('Library dependency graph exceeds 100 packages');
       };
       for (const request of requests) await visit(request);
-      const needsBuses = [...installed.values()].some(({ files }) => Object.entries(files).some(([name, bytes]) => /\.(h|hpp|cpp|c)$/.test(name) && /#\s*include\s*[<"](?:Wire|SPI)\.h[>"]/.test(new TextDecoder().decode(bytes))));
-      if (needsBuses) for (const release of this.frameworkLibraries) installed.set(release.id, { release, files: await this.load(release) });
     }
+    let added;
+    do {
+      added = false;
+      const sources = [...projectSources, ...[...installed.values()].flatMap(({ files }) => Object.entries(files).filter(([name]) => /\.(h|hpp|cpp|c)$/.test(name)).map(([, bytes]) => new TextDecoder().decode(bytes)))];
+      const includes = new Set(sources.flatMap((source) => [...source.matchAll(/#\s*include\s*[<"]([^>"]+)[>"]/g)].map((match) => match[1])));
+      for (const release of this.frameworkLibraries) {
+        const headers = release.headers ?? ['Wire.h', 'SPI.h'];
+        if (!installed.has(release.id) && headers.some((header) => includes.has(header))) {
+          installed.set(release.id, { release, files: await this.load(release) });
+          added = true;
+        }
+      }
+    } while (added);
     /** @type {LibraryLock} */
     const lock = { lockfileVersion: 1, requests, target, libraries: [...installed.values()].map((entry) => entry.release) };
     return { lock, installed: [...installed.values()] };

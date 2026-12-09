@@ -1,0 +1,45 @@
+{
+  "name": "arduino-esp32-network",
+  "version": "2.0.17",
+  "kind": "library",
+  "description": "Source-only EEPROM, Preferences and WiFi providers matching Arduino-ESP32 2.0.17",
+  "license": "LGPL-2.1-or-later",
+  "repository": "https://github.com/espressif/arduino-esp32",
+  "metadata": {
+    "upstreamCommit": "5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2",
+    "library": {
+      "id": "framework/arduino-esp32-network",
+      "provider": "files",
+      "name": "Arduino ESP32 EEPROM Preferences and WiFi",
+      "version": "2.0.17",
+      "sha256": "ffaf642d5f5c865fcbce7a0e6bd08af92cc73ec084004b65dede47e32fe3f62c",
+      "headers": ["EEPROM.h", "Preferences.h", "WiFi.h", "WiFiClient.h", "WiFiServer.h", "WiFiUdp.h"],
+      "files": {
+        "src/EEPROM.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/EEPROM/src/EEPROM.cpp", "sha256": "df9cabd20e2f5b66ae11e77a99b8d5b1fca1acb774163a997e055ee6d1994dc0" },
+        "src/EEPROM.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/EEPROM/src/EEPROM.h", "sha256": "88ab3bd07379d431625a18b4724c51f84a60281653011a606148ca104f3a62fb" },
+        "src/Preferences.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/Preferences/src/Preferences.cpp", "sha256": "f19a1517bca24e70094a96f7c8a374a6f5a9440a7604afd9211241f3258c6f4b" },
+        "src/Preferences.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/Preferences/src/Preferences.h", "sha256": "b02a927a01ff3492193d3d0af61acc1bbdeb2e4c7ccdb804935bb609c1a016ce" },
+        "src/WiFi.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFi.cpp", "sha256": "f3f469d3c6befc2a6b2b60599756a1d9e0d5aba66312487b45d507aa39714bf0" },
+        "src/WiFi.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFi.h", "sha256": "a34e3f6f3b224beff86b9c65fd07ca5ac653a99070c84772478349f97811da84" },
+        "src/WiFiAP.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiAP.cpp", "sha256": "9e922c247c14149da1285d5974a81c673094df10dba6eac8dd9a21b534a648f8" },
+        "src/WiFiAP.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiAP.h", "sha256": "d50cd41655215f9a135ba796968d9ae2259561a3268dc4949f8df52611c96e19" },
+        "src/WiFiClient.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiClient.cpp", "sha256": "87f2786b1d7c4617eb4de7e0ada8da1da7c684c35da4ace39b3d051bfaf7494a" },
+        "src/WiFiClient.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiClient.h", "sha256": "28e9e02cc55df965803ee80a0c0e5e923ece891fae7faf37c3483410d01f7723" },
+        "src/WiFiGeneric.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiGeneric.cpp", "sha256": "e37ce5edb3e0ab2f9d6a2879b2c32162c78c7b76249bc0ff114b3283bcaa2e51" },
+        "src/WiFiGeneric.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiGeneric.h", "sha256": "5047795b88166b40e9d982a5c12db74e248199a73865186f119343fd1867cfb4" },
+        "src/WiFiMulti.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiMulti.cpp", "sha256": "5a5d66fb8a20ac8a6ac7be63784195a62cb5f3d93a138193760666734ee2892e" },
+        "src/WiFiMulti.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiMulti.h", "sha256": "eaf9684b07b76f85e34b9e665a6f6ec49c2a9660c2aaeaa138550e3406abb701" },
+        "src/WiFiSTA.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiSTA.cpp", "sha256": "4af6b9dac33bd33c7011d672b3677e2f17e040c24313e7ebf473b20c948dc2a3" },
+        "src/WiFiSTA.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiSTA.h", "sha256": "829b1dd0ea9ca49f9085b86888cfa7ddda208c2cbc262f54c59cbafa20a0773c" },
+        "src/WiFiScan.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiScan.cpp", "sha256": "e96ac4be873860dc2b441d6d01d6613eb4d06bb21e3f225c3f428619496e6c21" },
+        "src/WiFiScan.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiScan.h", "sha256": "13f37f842839c97d0ca3c0d68db010f13aa024d3cc3513ffaa359bfb982400e9" },
+        "src/WiFiServer.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiServer.cpp", "sha256": "d2778de30e02c0f4f7a2d7d880197d0b5662fecdc540979b535cd21e57139efa" },
+        "src/WiFiServer.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiServer.h", "sha256": "ef8fbace2ac0ebee60f046b3268773aa41aad0a1ffce49f09b3819dda2bca6db" },
+        "src/WiFiType.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiType.h", "sha256": "927851946951b8d7695738ecfb08006a1c1df960f093b7542733fe5406b6b093" },
+        "src/WiFiUdp.cpp": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiUdp.cpp", "sha256": "fbe757fa7fff6dfcf7961e6762eeee0d081228d25176159c84b6f3159617e022" },
+        "src/WiFiUdp.h": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/libraries/WiFi/src/WiFiUdp.h", "sha256": "a655d8fe671d797c6bcd663f23fa80c29cc95833abf21fe680219cef77528dc4" },
+        "LICENSE.md": { "url": "https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/LICENSE.md", "sha256": "994ce1902a23c74519b5d118c6bbb657edabce91dd6b7cc825d86bb8f5c9780f" }
+      }
+    }
+  }
+}

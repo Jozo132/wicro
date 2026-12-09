@@ -88,6 +88,13 @@ test('parses library.properties, library.json and platformio.ini', () => {
   assert.equal(pio['env:uno'].build_flags, '-DTEST=1');
 });
 
+test('PlatformIO INI parsing treats prototype-like section and key names as data', () => {
+  const sections = parsePlatformIoIni('[__proto__]\nwicro_polluted = yes\n[env:demo]\n__proto__ = value\n');
+  assert.equal(sections.__proto__.wicro_polluted, 'yes');
+  assert.equal(sections['env:demo'].__proto__, 'value');
+  assert.equal(Object.hasOwn(Object.prototype, 'wicro_polluted'), false);
+});
+
 test('official Arduino SDK and board presets are declared', async () => {
   const sdkNames = ['arduino-avr-core', 'arduino-esp32', 'arduino-esp8266', 'arduino-stm32-core', 'arduino-pico'];
   for (const name of sdkNames) {

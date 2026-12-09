@@ -34,6 +34,8 @@ The shared engine in `packages/core/src/index.js` contains **no board- or vendor
 - `apps/web/src/workers/build-worker.js` — Web Worker hosting `createWicroEngine` + `BrowserLlvmWasmToolchain` + OPFS persistent caching for `dev:web`.
 - `scripts/package-esp32-c3-sdk.js` — development-time asset packager emitting `dist/assets/esp32-c3-sdk-<version>.zip` and `dist/assets/distribution-manifest.json`.
 
+Browser WASI tracing is disabled by default; compiler and linker diagnostics are still reported normally. To investigate a build, pass `debugWasi: true` to `BrowserLlvmWasmToolchain` or to `WicroBuildClient.build()`; traces go to the developer console. The browser build client bypasses the incremental object cache for a traced build so that compile operations are visible.
+
 ## Extension Example
 
 Prefer declarative board/SDK manifests in `registry/<name>/package.json` whenever possible. Programmatic extensions register through `WicroPlatformRegistry`:

@@ -10,6 +10,19 @@
     "description",
     "license"
   ],
+  "$defs": {
+    "artifactDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "url", "sha256", "size"],
+      "properties": {
+        "filename": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
   "properties": {
     "name": {
       "type": "string",
@@ -148,6 +161,22 @@
           "uncompressedSize": {
             "type": "integer",
             "minimum": 0
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "$ref": "#/$defs/artifactDocument"
+          },
+          "wasiSource": {
+            "$ref": "#/$defs/artifactDocument"
+          },
+          "licenseFile": {
+            "$ref": "#/$defs/artifactDocument"
+          },
+          "notices": {
+            "$ref": "#/$defs/artifactDocument"
           }
         }
       }

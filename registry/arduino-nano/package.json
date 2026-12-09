@@ -5,7 +5,7 @@
   "description": "Arduino Nano ATmega328P preset",
   "license": "MIT",
   "dependencies": {
-    "nano-arduino-sdk": "^1.0.0",
+    "avr-arduino-sdk": "^1.0.0",
     "llvm-wasm": "^1.0.1"
   },
   "metadata": {

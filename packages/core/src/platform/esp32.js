@@ -1,4 +1,19 @@
 import { extractArchiveMember, patchElfSectionFlags } from '../../../runtime/src/elf-utils.js';
+import { ensureSdkFiles } from '../../../registry/src/sdk-files.js';
+
+const esp32C3NetworkSource = 'https://raw.githubusercontent.com/espressif/arduino-esp32/5e19e086c43d0fa5e5a596497ff8f11a0a43f6c2/tools/sdk/esp32c3/lib';
+const esp32C3NetworkArchives = Object.freeze([
+  ['libnet80211.a', 968262, '85f3afbfe03ba1a191de2ee147ffc3928ade6218c1b4a490ec8d656d2a55db0b'],
+  ['libpp.a', 451226, '4a7bdd0c1811966373d1b3ec004aa7b92127690f4d3db0537ca485da746ad54c'],
+  ['libwifi_provisioning.a', 1097340, 'ef0f29c2933daabd65fe35b169e8d81ffce8ca7122e23d2fabe6b482264a2f05'],
+  ['libesp_eth.a', 1139266, '396718e19d98ea6adc2268d43cbfb242eedd3bc273962f067c5ae464fbf5d31f'],
+  ['libsmartconfig.a', 192836, 'f67d6e445fc38bdd8e18ae878fd11f372ef5bb56dc87a82511698712b54d5bbc'],
+  ['libcore.a', 3972, 'e2e4d13477c65381f989c98363792900f97769d52f1847e850fc3a5250adc552'],
+  ['libprotocomm.a', 848326, '81e1f65c8e55bfc5abfef78c73630ad879866628dd13df04a5f20e9855e552eb'],
+  ['libjson.a', 538068, '9f890696afa806cc2d1ceeb142df490f05e9ca85b65a32208c90ba5f6366f385'],
+  ['libtcpip_adapter.a', 138644, 'edc838b39637f3d72ed9b4c1872274ccb2291974502838eda5d572b9639c351e'],
+  ['libmesh.a', 1008968, 'a1caf24188ac84d004c9aeac9bfb2c1dc1336ac130f9afd4720f822d7a73e702']
+].map(([name, size, sha256]) => ({ name: /** @type {string} */ (name), size: /** @type {number} */ (size), sha256: /** @type {string} */ (sha256), url: `${esp32C3NetworkSource}/${name}` })));
 
 /**
  * Versioned, deterministic ESP32-C3 Arduino-ESP32 WASM firmware build recipe.
@@ -16,6 +31,14 @@ export const ESP32_C3_ARDUINO_RECIPE = Object.freeze({
     '-fno-rtti',
     '-fno-exceptions',
     '-fno-builtin',
+    '-U__INT32_TYPE__',
+    '-D__INT32_TYPE__=long',
+    '-U__UINT32_TYPE__',
+    '-D__UINT32_TYPE__=unsigned long',
+    '-U__INT_LEAST32_TYPE__',
+    '-D__INT_LEAST32_TYPE__=long',
+    '-U__UINT_LEAST32_TYPE__',
+    '-D__UINT_LEAST32_TYPE__=unsigned long',
     '-Wno-invalid-constexpr',
     '-Wno-section',
     '-Wno-ignored-attributes',
@@ -49,6 +72,9 @@ export const ESP32_C3_ARDUINO_RECIPE = Object.freeze({
     '/sdk/include/riscv/include', '/sdk/include/esp_timer/include', '/sdk/include/heap/include',
     '/sdk/include/esp_system/include', '/sdk/include/esp_event/include',
     '/sdk/include/esp_wifi/include', '/sdk/include/esp_netif/include', '/sdk/include/esp_eth/include',
+    '/sdk/include/wifi_provisioning/include', '/sdk/include/protocomm/include/common',
+    '/sdk/include/protocomm/include/security', '/sdk/include/nvs_flash/include',
+    '/sdk/include/wpa_supplicant/esp_supplicant/include',
     '/sdk/include/tcpip_adapter/include',
     '/sdk/include/lwip/include', '/sdk/include/lwip/include/apps', '/sdk/include/lwip/include/apps/sntp',
     '/sdk/include/lwip/lwip/src/include', '/sdk/include/lwip/port/esp32/include',
@@ -136,6 +162,23 @@ export const prepareEsp32C3LinkerScripts = (rawMemoryLd, rawSectionsLd) => {
     sectionsLd += '\nASSERT(_flash_rodata_dummy_start == ORIGIN(default_rodata_seg), ".flash_rodata_dummy section must be placed at the beginning of the rodata segment.")\n';
   }
   return { memoryLd, sectionsLd };
+};
+
+/** @param {string} source */
+export const prepareEsp32C3NestedExceptionHeader = (source) => {
+  const replacements = [
+    ['throw _Nested_exception<__remove_cvref_t<_Tp>>{std::forward<_Tp>(__t)};', 'WICRO_NESTED_THROW(_Nested_exception<__remove_cvref_t<_Tp>>{std::forward<_Tp>(__t)});', 1],
+    ['throw _Nested_exception<_Up>{std::forward<_Tp>(__t)};', 'WICRO_NESTED_THROW(_Nested_exception<_Up>{std::forward<_Tp>(__t)});', 1],
+    ['throw std::forward<_Tp>(__t);', 'WICRO_NESTED_THROW(std::forward<_Tp>(__t));', 2]
+  ];
+  for (const [find, replace, count] of replacements) {
+    const pieces = source.split(/** @type {string} */ (find));
+    if (pieces.length - 1 !== count) throw new Error('Unsupported ESP32-C3 C++ nested exception header');
+    source = pieces.join(/** @type {string} */ (replace));
+  }
+  const marker = 'extern "C++" {';
+  if (source.split(marker).length !== 2) throw new Error('Unsupported ESP32-C3 C++ nested exception header');
+  return source.replace(marker, `#if defined(__cpp_exceptions)\n#define WICRO_NESTED_THROW(...) throw __VA_ARGS__\n#else\n#define WICRO_NESTED_THROW(...) std::terminate()\n#endif\n${marker}`) + '\n#undef WICRO_NESTED_THROW\n';
 };
 
 /**
@@ -226,18 +269,26 @@ export const esp32C3PlatformAdapter = Object.freeze({
       }
     }
 
+    const includeDirs = [...new Set([...ESP32_C3_ARDUINO_RECIPE.includeDirs, ...sdk.includeDirs])];
+    let files = probed.hasFullStagedSdk ? undefined : sdk.files;
+    if (probed.hasFullStagedSdk && host.sdkCacheDirectory) {
+      const source = await host.readFile(`${host.sdkCacheDirectory.replace(/\/+$/, '')}/sysroot/include-cpp/15.2.0/bits/nested_exception.h`, { encoding: 'utf8' });
+      if (typeof source !== 'string') throw new Error('Missing ESP32-C3 C++ nested exception header');
+      files = { ...files, 'wicro-esp32-compat/bits/nested_exception.h': prepareEsp32C3NestedExceptionHeader(source) };
+      includeDirs.unshift('wicro-esp32-compat');
+    }
     return {
       compilerFlags: [...ESP32_C3_ARDUINO_RECIPE.compilerFlags, ...extraFlags],
-      includeDirs: [...new Set([...ESP32_C3_ARDUINO_RECIPE.includeDirs, ...sdk.includeDirs])],
+      includeDirs,
       defines: [...ESP32_C3_ARDUINO_RECIPE.defines, ...extraDefines],
       preopens: host.sdkCacheDirectory ? { '/sdk': host.sdkCacheDirectory } : undefined,
-      files: probed.hasFullStagedSdk ? undefined : sdk.files,
+      files,
       extraUnits
     };
   },
 
   /** @returns {Promise<import('./registry.js').PlatformLinkPlan>} */
-  async prepareLinkPlan({ host, board, compiledObjects, sdk }) {
+  async prepareLinkPlan({ host, board, compiledObjects, frameworkLibraries, sdk }) {
     const probed = await probeStagedEsp32Sdk(host, sdk);
     if (!probed.hasFrameworkArchive) {
       throw new Error('ESP32-C3 firmware linking is missing sdk/lib/libFrameworkArduino.a in the staged target SDK');
@@ -249,6 +300,18 @@ export const esp32C3PlatformAdapter = Object.freeze({
     const { memoryLd, sectionsLd } = prepareEsp32C3LinkerScripts(probed.rawMemoryLd, probed.rawSectionsLd);
     const preopens = host.sdkCacheDirectory ? { '/sdk': host.sdkCacheDirectory } : undefined;
     const firmwareFormat = board.build.firmwareFormat ?? 'esp32-c3-bin';
+    const networkArchives = frameworkLibraries?.includes('framework/arduino-esp32-network')
+      ? await ensureSdkFiles(host, 'sdk-files/esp32-c3-network-2.0.17', esp32C3NetworkArchives)
+      : {};
+    /** @type {Record<string, Uint8Array>} */
+    const preObjects = probed.vectorsObj ? { 'vectors.S.obj': probed.vectorsObj } : {};
+    if (frameworkLibraries?.includes('framework/arduino-esp32-network')) {
+      const archive = probed.hasFullStagedSdk && host.sdkCacheDirectory
+        ? await host.readFile(`${host.sdkCacheDirectory.replace(/\/+$/, '')}/lib/libwpa_supplicant.a`, { encoding: 'binary' })
+        : sdk.archives['sdk/lib/libwpa_supplicant.a'];
+      if (!(archive instanceof Uint8Array)) throw new Error('ESP32-C3 networking requires sdk/lib/libwpa_supplicant.a');
+      preObjects['wifi-crypto-ops.o'] = extractArchiveMember(archive, 'crypto_ops.c.obj');
+    }
 
     if (probed.hasFullStagedSdk) {
       /** @type {Record<string, string|Uint8Array>} */
@@ -257,8 +320,9 @@ export const esp32C3PlatformAdapter = Object.freeze({
         'sections.ld': sectionsLd
       };
       return {
-        preObjects: probed.vectorsObj ? { 'vectors.S.obj': probed.vectorsObj } : undefined,
+        preObjects,
         objects: compiledObjects,
+        archives: networkArchives,
         archivePaths: [
           ...ESP32_C3_ARDUINO_RECIPE.libArchives.map((archive) => `/sdk/lib/${archive}`),
           ...ESP32_C3_ARDUINO_RECIPE.ldArchives.map((archive) => `/sdk/ld/${archive}`)
@@ -276,8 +340,9 @@ export const esp32C3PlatformAdapter = Object.freeze({
     /** @type {Record<string, string|Uint8Array>} */
     const stagedLinkerScripts = { ...sdk.linkerScripts, 'sdk/memory.ld': memoryLd, 'sdk/sections.ld': sectionsLd };
     return {
+      preObjects,
       objects: compiledObjects,
-      archives: sdk.archives,
+      archives: { ...sdk.archives, ...networkArchives },
       linkerScripts: stagedLinkerScripts,
       undefinedSymbols: [...ESP32_C3_ARDUINO_RECIPE.undefinedSymbols],
       extraLinkerArgs: [...ESP32_C3_ARDUINO_RECIPE.extraLinkerArgs],
