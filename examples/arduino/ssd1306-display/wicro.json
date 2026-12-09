@@ -1,0 +1,10 @@
+{
+  "name": "arduino-ssd1306-display",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  },
+  "libraries": [
+    { "provider": "arduino", "name": "Adafruit SSD1306", "version": "2.5.17" }
+  ]
+}

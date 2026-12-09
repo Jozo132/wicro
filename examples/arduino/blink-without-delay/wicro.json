@@ -1,0 +1,7 @@
+{
+  "name": "arduino-blink-without-delay",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  }
+}

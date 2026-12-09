@@ -1,0 +1,10 @@
+{
+  "name": "arduino-dht-temperature",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  },
+  "libraries": [
+    { "provider": "arduino", "name": "DHT sensor library", "version": "1.4.7" }
+  ]
+}

@@ -1,19 +1,30 @@
 import { elfToFlatBin } from './elf-utils.js';
 
-/** Validate the deliberately small, unsigned single-block RP2350 image profile.
+/** Validate the unsigned RP2350 single-block and Arduino-Pico OTA image profiles.
  * Other PICOBIN layouts must have their own parser before being accepted.
  * @param {Uint8Array} image
  */
 export const validateRp2350Image = (image) => {
   if (!(image instanceof Uint8Array) || image.length < 40 || image.length > 2097152) throw new Error('RP2350 image must fit the conservative 2 MiB profile');
   const v = new DataView(image.buffer, image.byteOffset, image.byteLength);
-  if (v.getUint32(8, true) !== 0xffffded3) throw new Error('Missing RP2350 image definition');
-  const type = v.getUint32(12, true), riscv = type === 0x11010142;
+  let head = -1;
+  for (let offset = 0; offset + 32 <= Math.min(image.length, 4096); offset += 4) {
+    if (v.getUint32(offset, true) === 0xffffded3) { head = offset; break; }
+  }
+  if (head < 0) throw new Error('Missing RP2350 image definition');
+  const type = v.getUint32(head + 4, true), riscv = type === 0x11010142;
   if (!riscv && type !== 0x10210142) throw new Error('Unsupported RP2350 image type/security');
-  const end = riscv ? 28 : 16;
-  if (v.getUint32(end, true) !== (riscv ? 0x4ff : 0x1ff) || v.getUint32(end + 4, true) !== 0 || v.getUint32(end + 8, true) !== 0xab123579) throw new Error('Invalid RP2350 single-block image definition');
-  if (riscv && v.getUint32(16, true) !== 0x344) throw new Error('Missing RISC-V entry point');
-  const stack = v.getUint32(riscv ? 24 : 0, true), entry = v.getUint32(riscv ? 20 : 4, true);
+  const end = head + (riscv ? 20 : 8);
+  if (end + 12 > image.length || v.getUint32(end, true) !== (riscv ? 0x4ff : 0x1ff) || v.getUint32(end + 8, true) !== 0xab123579) throw new Error('Invalid RP2350 image definition');
+  const next = v.getInt32(end + 4, true);
+  if (next !== 0) {
+    const tail = head + next;
+    if (next < end + 12 - head || tail + 20 > image.length || v.getUint32(tail, true) !== 0xffffded3 || v.getUint32(tail + 4, true) !== 0x1fe || v.getUint32(tail + 8, true) !== 0x1ff || v.getInt32(tail + 12, true) !== -next || v.getUint32(tail + 16, true) !== 0xab123579) throw new Error('Invalid RP2350 OTA block chain');
+  } else if (head !== 8) {
+    throw new Error('Unsupported RP2350 single-block image definition');
+  }
+  if (riscv && v.getUint32(head + 8, true) !== 0x344) throw new Error('Missing RISC-V entry point');
+  const stack = v.getUint32(riscv ? head + 16 : 0, true), entry = v.getUint32(riscv ? head + 12 : 4, true);
   if (stack <= 0x20000000 || stack > 0x20082000 || stack % 8) throw new Error('RP2350 stack is outside SRAM');
   const address = riscv ? entry : entry - 1;
   if ((riscv ? entry % 2 : !(entry & 1)) || address < 0x10000000 + end + 12 || address >= 0x10000000 + image.length) throw new Error('RP2350 entry point is outside its architecture image');

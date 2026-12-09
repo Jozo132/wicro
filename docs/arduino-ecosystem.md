@@ -20,6 +20,35 @@ Wicro uses Arduino as the default framework for new projects. The implementation
 
 Genuine STM32duino Arduino builds for F103C8 and F401RC now use on-demand SDK composition across Web, Node/CLI and VS Code; see [STM32 Arduino support](stm32-arduino.md) for physical evidence, acquisition costs and production relay configuration.
 
+## Classic examples
+
+The shared `examples/arduino/` projects include Blink, Blink Without Delay, Button, Analog Read Serial and Serial Echo. In the web editor, choose an Arduino board and select an example under `Arduino / Basics`. For the CLI, choose a target explicitly, for example:
+
+```sh
+wicro build --project=examples/arduino/blink --board=esp32-c3-supermini
+```
+
+The examples build for ESP32-C3 SuperMini, Arduino Nano, STM32F103C8 and STM32F401RC. Blink also builds for generic RP2350 ARM and RISC-V; Serial Echo builds for those targets and Pico 2 and Pico 2 W. The LED examples use GPIO8 on the SuperMini and `LED_BUILTIN` elsewhere. On active-low LEDs, Button turns the LED off while pressed instead of on. Button uses `A0` with an internal pull-up: connect a momentary switch between that pin and ground. Analog Read Serial samples `A0`, and both serial examples use 115200 baud. Check the board's pinout and voltage limits before connecting external hardware; ADC resolution and serial transport differ by board. These examples have not individually been hardware-tested.
+
+With cached LLVM and SDK assets, run `WICRO_ARDUINO_EXAMPLES_BUILD=1 node --test tests/arduino-examples.test.js` to compile the full example/target matrix offline.
+
+## Library examples
+
+Four shared projects demonstrate real Arduino libraries. Select them under `Arduino / Basics` or build them with `wicro build --project=examples/arduino/<example> --board=<board>`. Dependencies are downloaded on demand and locked per project and target; the first build needs network access. The PLC runtime is pinned to upstream commit `7c6415ecb0eacf93cb3149736b4eb1aa17b37946` and its archive SHA-256. Browser builds need the configured asset relay for this GitHub archive. The runtime is GPL-3.0-or-later; check its license before distributing firmware.
+
+| Example | Wiring and behavior |
+|---|---|
+| `ssd1306-display` | 128x64 I2C SSD1306 at address `0x3C`; connect SDA, SCL, power and ground to the board's I2C pins. Displays uptime. Change the dimensions or address in the sketch for other displays. |
+| `ethernet-w5500` | Connect W5500 SCK, MISO, MOSI and CS to the board's SPI pins and `SS`, plus compatible power and ground. It requests a DHCP address and prints link/IP status at 115200 baud. Change `SS` in the sketch for another chip-select pin, and assign each device a unique MAC address. |
+| `dht-temperature` | DHT22 data to digital pin 2, plus compatible power and ground; a bare sensor needs a data-to-power pull-up (typically 4.7-10 kOhm). Prints Celsius and humidity at 115200 baud every two seconds. Change the pin and `DHT22` to `DHT11` when appropriate. |
+| `vovk-plc-runtime` | Runs PLC bytecode that toggles output Q0.0 from the runtime's one-second pulse and maps it to the onboard LED. On non-AVR boards the serial runtime listener is enabled at 115200 baud; only connect it to a trusted host. |
+
+All four firmware builds have been verified for ESP32-C3 SuperMini, and the PLC example also builds for STM32F401RC. SSD1306, W5500 and DHT build for Nano, STM32F103C8, Pico 2 ARM and generic RP2350 RISC-V. Nano's OLED allocates its framebuffer at runtime, so the static RAM figure does not include that allocation. The reduced-feature PLC build still exceeds Nano flash, and the serial-enabled PLC build exceeds STM32F103C8 flash. The PLC example on Pico 2 still encounters optional framework dependency conflicts. Other combinations have not been verified. No display, sensor, Ethernet or PLC example has been physically tested. Check pinouts, pull-ups, logic levels and power limits for the actual board and peripherals before wiring.
+
+For compatibility with the WASM LLVM compiler, Nano's AVR `PROGMEM` objects are placed in flash and its SDK delay and integer-limit settings are enabled. Wicro also applies narrowly scoped source compatibility adjustments to Arduino Ethernet 2.0.2 address casts and the pinned PLC runtime's STM32F1 HAL include; downloaded archives remain checksum-verified and unchanged.
+
+Run `WICRO_ARDUINO_LIBRARY_EXAMPLES_BUILD=1 node --test tests/arduino-examples.test.js` to repeat the verified library builds; the first run may download libraries and SDK assets.
+
 ## PlatformIO project settings
 
 Wicro can read one `platformio.ini` environment alongside `wicro.json`. It supports `board`, `framework = arduino`, `-D` macro-only `build_flags`, PlatformIO registry `lib_deps`, and references to other INI values. The `lolin_c3_mini` board is mapped to `esp32-c3-supermini`. CLI directory imports create a Wicro manifest from these settings; the INI remains the source of the flags and dependencies during builds.
@@ -58,7 +87,7 @@ These heads are recorded for reproducibility. The pinned Arduino-ESP32 Codeload 
 - Physical verification beyond the targets in the [compatibility matrix](compatibility.md).
 - Compiler CDN URLs and genuine release assets for the LLVM WASM binaries.
 - ESP-IDF source distributions that include required submodules and toolchain components.
-- Production SDK recipes for targets beyond the documented ESP32-C3, Nano, STM32F103C8 and STM32F401RC coverage.
+- Production SDK recipes for targets beyond the documented ESP32-C3, Nano, STM32F103C8, STM32F401RC and RP2350 Arduino build coverage.
 
 No native Arduino, PlatformIO, Make or CMake command is executed by the Wicro build engine.
 

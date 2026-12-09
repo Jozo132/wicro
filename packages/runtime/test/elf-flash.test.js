@@ -1,6 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { elfToBin, extractArchiveMember } from '../src/elf-utils.js';
+import { validateRp2350Image } from '../src/rp2350-image.js';
+
+test('RP2350 Arduino OTA image validation checks architecture and both block links', () => {
+  for (const riscv of [false, true]) {
+    const image = new Uint8Array(4096), view = new DataView(image.buffer);
+    const head = riscv ? 0 : 0x124, tail = 0x800, end = head + (riscv ? 20 : 8);
+    view.setUint32(head, 0xffffded3, true);
+    view.setUint32(head + 4, riscv ? 0x11010142 : 0x10210142, true);
+    if (riscv) view.setUint32(head + 8, 0x344, true);
+    view.setUint32(riscv ? head + 12 : 4, 0x10000401 - Number(riscv), true);
+    view.setUint32(riscv ? head + 16 : 0, 0x20082000, true);
+    view.setUint32(end, riscv ? 0x4ff : 0x1ff, true);
+    view.setInt32(end + 4, tail - head, true);
+    view.setUint32(end + 8, 0xab123579, true);
+    view.setUint32(tail, 0xffffded3, true);
+    view.setUint32(tail + 4, 0x1fe, true);
+    view.setUint32(tail + 8, 0x1ff, true);
+    view.setInt32(tail + 12, head - tail, true);
+    view.setUint32(tail + 16, 0xab123579, true);
+    assert.equal(validateRp2350Image(image).architecture, riscv ? 'riscv32' : 'armv8m-mainline');
+    for (const offset of [end + 4, tail, tail + 4, tail + 8, tail + 12, tail + 16]) {
+      const corrupt = image.slice();
+      new DataView(corrupt.buffer).setUint32(offset, 0, true);
+      assert.throws(() => validateRp2350Image(corrupt));
+    }
+  }
+});
 
 test('ar archive extraction resolves GNU long member names', () => {
   const encoder = new TextEncoder();

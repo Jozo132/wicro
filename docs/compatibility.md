@@ -73,7 +73,7 @@ Status values:
 | Arduino bare-metal C++ ELF/BIN | Implemented | Shared LLVM WASM runtime links C++ setup/loop code with startup and linker script using C-linkage `main` |
 | Arduino SDK manifests | Implemented | AVR, ESP32, ESP8266, STM32 and Pico upstream revisions are recorded in versioned framework packages |
 | Official Arduino board presets | Implemented | UNO, Nano, Mega, Leonardo, ESP32 families, ESP8266 NodeMCU/D1 Mini, STM32 boards and Pico variants are registered; SDK artifacts remain separate |
-| Complete Arduino SDK firmware linking | ESP32-C3, Nano, F103C8 and F401RC verified | Genuine WASM firmware and physical execution; [STM32 Arduino](stm32-arduino.md) includes shared Web/CLI/VS Code parity, on-demand composition, CDC and F401 CDC-DFU. Other presets require separate integration and verification. |
+| Complete Arduino SDK firmware linking | ESP32-C3, Nano, F103C8 and F401RC physically verified; RP2350 build-verified | Genuine WASM firmware and physical execution for the first four; RP2350 ARM/RISC-V and Pico 2/2 W builds and UF2 validated without hardware execution. [STM32 Arduino](stm32-arduino.md) includes shared Web/CLI/VS Code parity, on-demand composition, CDC and F401 CDC-DFU. |
 | boards.txt/platform.txt parsing | Implemented | Property-file parsing, board names, menu options and platform INI parsing are executable and tested |
 | library.properties/library.json parsing | Implemented | Arduino and PlatformIO library metadata parsing is executable and tested |
 | PlatformIO import/search | Implemented | PlatformIO INI parsing and registry lookup are available; script execution is prohibited |
@@ -94,8 +94,8 @@ Status values:
 | STM32H723VG | Verified bare-metal fixture | Verified | Verified bare-metal ELF/BIN | ST-LINK/UART not hardware-verified | Not physically verified |
 | RP2040-Zero | Bare-metal USB source | Verified | Verified bare-metal ELF/BIN/UF2; Arduino/Pico SDK pending | Verified Node/CLI PICOBOOT, complete image readback and runtime-to-ROM re-upload | Verified 130 USB challenges over 65 seconds; browser hardware, UF2 drive copy and RGB LED unverified |
 | Other RP2040 boards | Source/presets present | Verified object compiler | Board recipes pending | Not hardware-verified | Not physically verified |
-| Generic RP2350 Cortex-M33 | Source implemented | Verified | Verified bare-metal ELF/BIN/UF2 across Web/Node/VS Code | Verified Node/CLI PICOBOOT readback and runtime-to-ROM updates | 130 real USB challenges over 65 seconds; Arduino/Pico SDK, LED and browser hardware pending |
-| Generic RP2350 Hazard3 RISC-V | Source implemented | Verified | Verified bare-metal ELF/BIN/UF2 across Web/Node/VS Code | Verified Node/CLI PICOBOOT readback, architecture-selecting reboot and runtime-to-ROM updates | 130 real USB challenges over 65 seconds; Arduino/Pico SDK, LED and browser hardware pending |
+| Generic RP2350 Cortex-M33 | Source implemented | Verified | Bare-metal ELF/BIN/UF2 across Web/Node/VS Code; Arduino BIN/UF2 through Node | Bare-metal Node/CLI PICOBOOT readback and runtime-to-ROM updates | 130 bare-metal USB challenges over 65 seconds; Arduino execution, LED and browser hardware pending |
+| Generic RP2350 Hazard3 RISC-V | Source implemented | Verified | Bare-metal ELF/BIN/UF2 across Web/Node/VS Code; Arduino BIN/UF2 through Node | Bare-metal Node/CLI PICOBOOT readback, architecture-selecting reboot and runtime-to-ROM updates | 130 bare-metal USB challenges over 65 seconds; Arduino execution, LED and browser hardware pending |
 
 Do not report compiler or hardware support as verified until it passes a real target test.
 

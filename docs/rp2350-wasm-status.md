@@ -20,7 +20,19 @@ Both profiles use a 12 MHz crystal and run system/USB clocks at 48 MHz. The link
 
 Real Chromium, CLI and VS Code host tests compare ELF, BIN and UF2 bytes and exercise offline cached builds. USB challenge responses identify which architecture is executing. Browser WebUSB flashing is implemented using the shared PICOBOOT driver, but physical browser upload and mass-storage UF2 copying have not been verified on this board. Physical evidence uses Node/CLI USB transfers.
 
-Arduino, complete Pico SDK integration, TinyUSB/CDC, multicore, TrustZone application separation, signed/secure-boot images, OTP modification, external peripherals, LED behavior and higher clock rates remain outside this verification. The diagnostic runtime is a vendor USB interface, not a tty serial console.
+Arduino hardware execution, complete Pico SDK integration, TinyUSB/CDC, multicore, TrustZone application separation, signed/secure-boot images, OTP modification, external peripherals, LED behavior and higher clock rates remain outside this verification. The diagnostic runtime is a vendor USB interface, not a tty serial console.
+
+## Arduino builds
+
+The pinned Arduino-Pico 6.4.0 SDK compositions support offline WASM/LLD builds for generic `rp2350` (ARM), `rp2350-riscv`, `raspberry-pi-pico-2`, and `raspberry-pi-pico-2-w`. A serial sketch has compiled and linked for all four targets, with validated BIN and architecture-specific UF2 output. The generic ARM and RISC-V targets have also built the shared Blink example; the RISC-V serial sketch produced identical BIN and UF2 in Node and Chromium. These Arduino images have not been flashed or physically tested; Pico 2 W Wi-Fi and other browser Arduino builds remain unverified. A generic board's LED pin is not assumed to match its hardware.
+
+The SDKs select Arduino-Pico sources and target runtime libraries from pinned upstream archives, cache them persistently, and do not execute the included native toolchains. A cold installation downloads the upstream framework and architecture-specific toolchain archives; offline builds require previously populated caches. The ARM and RISC-V composed SDK ZIPs are approximately 45 MB and 70 MB respectively, separate from LLVM WASM.
+
+```sh
+node packages/wicro/bin/wicro.js build --project=examples/arduino/serial-echo --board=rp2350 --offline
+WICRO_RP2350_ARDUINO_BUILD=1 node --test tests/rp2350-arduino.test.js
+WICRO_RP2350_ARDUINO_BUILD=1 node --test --test-name-pattern='RP2350 RISC-V Arduino firmware matches' tests/web-ide.test.js
+```
 
 ## Use
 
@@ -40,7 +52,7 @@ The prototype runtime uses the development VID/PID `0000:0001` and serial `WICRO
 
 ## Image and transport validation
 
-RP2350 does not use RP2040 boot2 CRC images. The image validator accepts the explicit unsigned single-block PICOBIN layouts produced by these examples and checks chip/CPU/security type, block terminators, stack and entry bounds. ELF machine type must match the boot metadata. UF2 uses family `e48bff59` for Arm secure and `e48bff5a` for RISC-V. Mixed families, duplicate blocks, inconsistent addresses and architecture mismatches are rejected. Other valid upstream PICOBIN layouts require additional parser support before acceptance.
+RP2350 does not use RP2040 boot2 CRC images. The image validator accepts the unsigned single-block PICOBIN layouts produced by the bare-metal examples and the two-block Arduino-Pico OTA layout, checking chip/CPU/security type, block links and terminators, stack and entry bounds. ELF machine type must match the boot metadata. UF2 uses family `e48bff59` for Arm secure and `e48bff5a` for RISC-V. Mixed families, duplicate blocks, inconsistent addresses and architecture mismatches are rejected. Other PICOBIN layouts require additional parser support before acceptance. Validation does not establish hardware execution.
 
 The explicit flat-flash ELF conversion uses physical load addresses for both instruction architectures. It avoids the legacy ELF helper's ESP32-specific RISC-V auto-selection. Existing ESP32 behavior is preserved. PICOBOOT validates the image before ROM entry, erases only occupied 4 KiB sectors, programs padded 256-byte pages, compares every image byte and requests the architecture-specific reboot. Bytes after the image within its final erased sector are replaced with `0xff`. Upload readback and subsequent runtime execution are reported separately.
 

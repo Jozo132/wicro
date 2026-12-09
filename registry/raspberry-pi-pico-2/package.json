@@ -27,7 +27,7 @@
       "output": ".wicro/build"
     },
     "status": "preset",
-    "firmwareLinking": "pending-sdk-distribution",
+    "firmwareLinking": "wasm-arduino-sdk",
     "frameworkConfigurations": {
       "arduino": {
         "replaceDependencies": true,

@@ -1,0 +1,7 @@
+{
+  "name": "arduino-button",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  }
+}

@@ -50,12 +50,21 @@ export const createLibraryCompilePlan = (installed) => {
     if (metadata.recipe) recipes.push(metadata.recipe);
     for (const [name, bytes] of Object.entries(entry.files)) files[`${prefix}/${name}`] = bytes;
     includeDirs.push(...metadata.includeRoots.map((root) => `${prefix}${root ? `/${root}` : ''}`));
-    for (const path of metadata.sourceFiles) units.push({
-      path: `${prefix}/${path}`, source: new TextDecoder().decode(entry.files[path]),
-      language: /\.(cpp|cc|cxx)$/.test(path) ? 'c++' : /\.(s|S|asm)$/.test(path) ? 'assembly' : 'c',
-      includeDirs: [`${prefix}/${path.split('/').slice(0, -1).join('/')}`.replace(/\/$/, '')],
-      compilerFlags: metadata.flags
-    });
+    for (const path of metadata.sourceFiles) {
+      let source = new TextDecoder().decode(entry.files[path]);
+      if (entry.release.id === 'arduino/Ethernet' && entry.release.version === '2.0.2' && path === 'src/EthernetClient.cpp') {
+        source = source.replaceAll('IPAddress(0ul)', 'IPAddress((uint32_t)0)').replaceAll('IPAddress(0xFFFFFFFFul)', 'IPAddress((uint32_t)0xFFFFFFFFul)');
+      }
+      if (entry.release.id === 'archive/VovkPLCRuntime' && entry.release.sha256 === '8a76dd3c169cc1065099c98831e2bd64e8c45d4b15002c6c4d19f8137e96066e' && path === 'src/tools/utility/stm32_flash_boot.c') {
+        source = source.replace('#include <stm32f1xx_hal_flash_ex.h>', '#include <stm32f1xx_hal.h>');
+      }
+      units.push({
+        path: `${prefix}/${path}`, source,
+        language: /\.(cpp|cc|cxx)$/.test(path) ? 'c++' : /\.(s|S|asm)$/.test(path) ? 'assembly' : 'c',
+        includeDirs: [`${prefix}/${path.split('/').slice(0, -1).join('/')}`.replace(/\/$/, '')],
+        compilerFlags: metadata.flags
+      });
+    }
   }
   return { files, units, globalDefines: [...new Set(globalDefines)], recipes, includeDirs: [...new Set(includeDirs)], libraries: installed.map(({ release }) => ({ id: release.id, name: release.name, version: release.version })) };
 };

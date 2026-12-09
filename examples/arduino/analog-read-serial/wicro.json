@@ -1,0 +1,7 @@
+{
+  "name": "arduino-analog-read-serial",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  }
+}

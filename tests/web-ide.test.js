@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { validateEsp32Image } from '../packages/runtime/src/elf-utils.js';
@@ -66,6 +67,68 @@ const launchChromium = async () => {
     }
   }
 };
+
+test('shared Arduino examples retain the selected board in the browser IDE', { timeout: 45_000 }, async () => {
+  const { proc, baseUrl } = await startViteServer(5700 + Math.floor(Math.random() * 500));
+  /** @type {import('playwright').Browser | null} */
+  let browser = null;
+  try {
+    browser = await launchChromium();
+    const page = await browser.newPage();
+    await page.goto(baseUrl);
+    await page.waitForFunction(() => /** @type {any} */ (window).__wicroIde?.store.examples.length > 0);
+    for (const board of ['arduino-nano', 'esp32-c3-supermini', 'stm32f103c8', 'stm32f401rc']) {
+      await page.selectOption('#wicro-board', board);
+      for (const example of ['blink', 'blink-without-delay', 'button', 'analog-read-serial', 'serial-echo', 'ssd1306-display', 'ethernet-w5500', 'dht-temperature', 'vovk-plc-runtime']) {
+        await page.selectOption('#wicro-example', `arduino/${example}`);
+        const project = await page.evaluate(() => {
+          const store = /** @type {any} */ (window).__wicroIde.store;
+          return { board: store.boardId, configuration: JSON.parse(store.files.get('wicro.json')), sketch: store.files.get('main.ino') };
+        });
+        assert.equal(project.board, board);
+        assert.equal(project.configuration.board, board);
+        assert.equal(project.configuration.framework, 'arduino');
+        assert.ok(project.sketch);
+      }
+    }
+  } finally { await browser?.close(); proc.kill('SIGKILL'); }
+});
+
+test('RP2350 RISC-V Arduino firmware matches Node and Chromium', { skip: process.env.WICRO_RP2350_ARDUINO_BUILD !== '1', timeout: 180_000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-rp2350-browser-'));
+  /** @type {import('playwright').Browser | null} */
+  let browser = null;
+  /** @type {import('node:child_process').ChildProcess | undefined} */
+  let proc;
+  try {
+    await writeFile(join(project, 'main.ino'), await readFile('examples/arduino/serial-echo/main.ino'));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'rp2350-riscv', framework: 'arduino', build: { sources: ['main.ino'], formats: ['rp2350-uf2'] } }));
+    const cli = spawnSync(process.execPath, ['packages/wicro/bin/wicro.js', 'build', `--project=${project}`, '--offline', '--json'], { encoding: 'utf8', timeout: 110_000 });
+    assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+    const result = JSON.parse(cli.stdout);
+    const hash = (/** @type {Uint8Array} */ bytes) => createHash('sha256').update(bytes).digest('hex');
+    const expected = { bin: hash(await readFile(result.bin)), uf2: hash(await readFile(join(project, '.wicro/build/firmware.uf2'))) };
+    const server = await startViteServer(6300 + Math.floor(Math.random() * 500));
+    proc = server.proc;
+    browser = await launchChromium();
+    const page = await browser.newPage();
+    await page.goto(server.baseUrl);
+    await page.waitForFunction(() => /** @type {any} */ (window).__wicroIde?.store.examples.length > 0);
+    await page.selectOption('#wicro-board', 'rp2350-riscv');
+    await page.selectOption('#wicro-example', 'arduino/serial-echo');
+    const actual = await page.evaluate(async () => {
+      const ide = /** @type {any} */ (window).__wicroIde;
+      ide.store.updateBuildConfiguration({ formats: ['rp2350-uf2'] });
+      const build = await ide.runBuild();
+      if (!build?.ok) return { ok: false, logs: ide.store.compilerLogs, bin: '', uf2: '' };
+      const hash = async (/** @type {Uint8Array} */ bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes)))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      return { ok: true, logs: [], bin: await hash(build.artifacts.bin), uf2: await hash(build.artifacts.uf2) };
+    });
+    assert.equal(actual.ok, true, JSON.stringify(actual.logs));
+    assert.equal(actual.bin, expected.bin);
+    assert.equal(actual.uf2, expected.uf2);
+  } finally { await browser?.close(); proc?.kill('SIGKILL'); await rm(project, { recursive: true, force: true }); }
+});
 
 test('Nano firmware matches between Node and Chromium without PlatformIO', { timeout: 180_000 }, async (t) => {
   if (!await fileExists(llvmPath) || !await fileExists(resolve('dist/assets/avr-arduino-sdk-1.0.0.zip'))) {

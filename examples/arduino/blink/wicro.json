@@ -1,0 +1,7 @@
+{
+  "name": "arduino-blink",
+  "framework": "arduino",
+  "build": {
+    "sources": ["main.ino"]
+  }
+}

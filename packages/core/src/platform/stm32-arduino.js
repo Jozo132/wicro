@@ -18,7 +18,7 @@ export const resolveStm32ArduinoCompileConfig = async ({ host, board, project, p
   const variant = `framework/variants/${recipe.variant}`;
   sources.push(...inventory.filter((path) => path.startsWith(variant + '/') && /\.(c|cpp)$/.test(path)));
   const includeDirs = [
-    '/sdk/clang/include', '/sdk/gcc/include', '/sdk/gcc/include-fixed', '/sdk/framework/cores/arduino', '/sdk/framework/cores/arduino/avr', '/sdk/framework/cores/arduino/stm32', '/sdk/framework/cores/arduino/api/deprecated',
+    '/sdk/clang/include', '/sdk/gcc/include', '/sdk/gcc/include-fixed', '/sdk/framework/cores/arduino/api', '/sdk/framework/cores/arduino', '/sdk/framework/cores/arduino/avr', '/sdk/framework/cores/arduino/stm32', '/sdk/framework/cores/arduino/api/deprecated',
     ...['SrcWrapper/inc', 'SrcWrapper/inc/LL', 'USBDevice/inc', 'VirtIO/inc'].map((path) => `/sdk/framework/libraries/${path}`),
     `/sdk/framework/system/Drivers/${recipe.series}_HAL_Driver/Inc`, `/sdk/framework/system/Drivers/${recipe.series}_HAL_Driver/Src`, `/sdk/framework/system/${recipe.series}`,
     '/sdk/framework/system/Middlewares/ST/STM32_USB_Device_Library/Core/Inc', '/sdk/framework/system/Middlewares/ST/STM32_USB_Device_Library/Core/Src',
@@ -28,7 +28,8 @@ export const resolveStm32ArduinoCompileConfig = async ({ host, board, project, p
   const build = /** @type {{sources?:string[],flags?:string[],defines?:string[]}} */ (projectManifest.build ?? {});
   let scan = '';
   for (const path of build.sources ?? [board.build.source ?? 'main.ino']) scan += await readText(host, project, path);
-  for (const bytes of Object.values(libraryFiles ?? {})) scan += '\n' + new TextDecoder().decode(bytes);
+  const librarySources = Object.entries(libraryFiles ?? {}).filter(([path]) => /\.(c|cpp|h|hpp)$/.test(path) && !/\/(examples|tests?|extras)\//i.test(path));
+  for (const [, bytes] of librarySources) scan += '\n' + new TextDecoder().decode(bytes);
   const selectedLibraries = new Set(['SrcWrapper', 'USBDevice', 'VirtIO']);
   // Resolve bundled libraries from actual include directives, recursively including
   // their sources/headers; never compile unrelated board-specific libraries blindly.
@@ -36,6 +37,7 @@ export const resolveStm32ArduinoCompileConfig = async ({ host, board, project, p
     let added = false;
     const includes = [...scan.matchAll(/^\s*#\s*include\s*[<"]([^">]+)[">]/gm)].map((match) => match[1]);
     for (const name of includes) {
+      if (librarySources.some(([path]) => path.endsWith('/' + name))) continue;
       const candidate = inventory.find((path) => path.startsWith('framework/libraries/') && path.endsWith('/' + name) && !path.includes('/examples/') && !path.includes('/test/'));
       if (!candidate) continue;
       const library = candidate.split('/')[2];
