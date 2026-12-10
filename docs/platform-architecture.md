@@ -42,6 +42,8 @@ For the checksum-pinned Arduino Ethernet 2.0.2 archive, the shared library plan 
 
 Browser WASI tracing is disabled by default; compiler and linker diagnostics are still reported normally. To investigate a build, pass `debugWasi: true` to `BrowserLlvmWasmToolchain` or to `WicroBuildClient.build()`; traces go to the developer console. The browser build client bypasses the incremental object cache for a traced build so that compile operations are visible.
 
+The web worker accepts `directCors: true` for integrations that cannot use a backend relay. This mode requires persistent OPFS, uses cached registry metadata when available, and fetches assets directly. The request's `origin` must serve the registry, `toolchain/llvm.wasm`, and `assets/<sdk-name>-<version>.zip`; `assetMirrors` maps individual upstream URLs to CORS-accessible static URLs when needed. Compiler, SDK and library contents remain checksum-verified and cached. GitHub's release assets and codeload archives do not currently allow arbitrary browser origins, so a first build requires compatible static mirrors. A worker bundle and integration are still required in the embedding application.
+
 ## STM32 CMSIS And HAL/LL
 
 The `stm32f103cb`, `stm32f103c8`, `stm32f401rc` and `stm32-black-pill` (F411CE) boards support the `cmsis` and `stm32-hal` frameworks using the checksum-verified family SDK. The recipe compiles ST's CMSIS device system source and uses the project's startup file and linker script. The default reset clock is 8 MHz on F1 and 16 MHz on F4; applications must configure any other clock themselves. F4 builds default to the compiler's soft-float ABI unless the project supplies compatible FPU flags and libraries.

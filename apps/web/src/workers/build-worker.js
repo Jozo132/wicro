@@ -12,6 +12,7 @@ import { parseProjectConfiguration } from '../../../../packages/core/src/platfor
 import { downloadBytes, DownloadControl } from '../../../../packages/registry/src/download.js';
 import { composeSdkArchive } from '../../../../packages/registry/src/sdk-composition.js';
 import { discoverStm32Boards, parseBoardsTxt, preprocessIno } from '../../../../packages/arduino/src/index.js';
+import { resolveBrowserAssetUrl } from './asset-url.js';
 
 /**
  * In-memory fallback storage when OPFS is unavailable (e.g., restricted iframes).
@@ -101,13 +102,8 @@ const downloadControls = new Map();
 /** @param {string} id */
 const transferOptions = (id) => ({ control: downloadControls.get(id), progress: (/** @type {import('../../../../packages/registry/src/download.js').DownloadProgress} */ transfer) => emitProgress(id, { stage: 'download', message: transfer.name, transfer }) });
 
-/** @param {string} origin @param {string} url */
-const resolveAssetUrl = (origin, url) => {
-  const publicArtifactHosts = new Set(['dl.registry.platformio.org', 'github.com', 'codeload.github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
-  if (!publicArtifactHosts.has(new URL(url).hostname)) return url;
-  const endpoint = import.meta.env.DEV ? `${origin}/api/asset-download` : (import.meta.env.VITE_WICRO_ASSET_RELAY_URL ?? `${origin}/api/asset-download`);
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}url=${encodeURIComponent(url)}`;
-};
+/** @param {string} origin @param {string} url @param {boolean} [direct] @param {Record<string,string>} [mirrors] */
+const resolveAssetUrl = (origin, url, direct = false, mirrors) => resolveBrowserAssetUrl(origin, url, { direct, mirrors, relay: import.meta.env.DEV ? undefined : import.meta.env.VITE_WICRO_ASSET_RELAY_URL });
 
 /** @param {string} id @param {{stage:string,message:string,percent?:number,transfer?:import('../../../../packages/registry/src/download.js').DownloadProgress}} event */
 const emitProgress = (id, event) => {
@@ -119,13 +115,14 @@ const emitProgress = (id, event) => {
  * @param {string} origin
  * @param {string} packageName
  * @param {boolean} [offline]
+ * @param {boolean} [preferCache]
  */
-const loadRegistryManifest = async (origin, packageName, offline = false) => {
+const loadRegistryManifest = async (origin, packageName, offline = false, preferCache = false) => {
   if (registryManifestCache.has(packageName)) return registryManifestCache.get(packageName);
   const storage = await getStorage();
   const cachePath = `registry/${packageName}/package.json`;
 
-  if (offline && await storage.exists(cachePath)) {
+  if ((offline || preferCache) && await storage.exists(cachePath)) {
     const parsed = JSON.parse(await storage.readText(cachePath));
     registryManifestCache.set(packageName, parsed);
     return parsed;
@@ -159,12 +156,14 @@ const loadRegistryManifest = async (origin, packageName, offline = false) => {
  * @param {string} origin
  * @param {string} requestId
  * @param {boolean} offline
+ * @param {boolean} [direct]
+ * @param {Record<string,string>} [mirrors]
  */
-const ensureCompilerModule = async (origin, requestId, offline) => {
+const ensureCompilerModule = async (origin, requestId, offline, direct = false, mirrors) => {
   if (compiledLlvmModule) return { module: compiledLlvmModule, cache: compilerCacheState };
 
   const storage = await getStorage();
-  const manifest = await loadRegistryManifest(origin, 'llvm-wasm', offline);
+  const manifest = await loadRegistryManifest(origin, 'llvm-wasm', offline, direct);
   const localManifest = structuredClone(manifest);
   // The unified compiler includes ld.lld; the separate linker is unused here.
   delete localManifest.artifacts.ld;
@@ -172,11 +171,11 @@ const ensureCompilerModule = async (origin, requestId, offline) => {
   emitProgress(requestId, { stage: 'toolchain', message: 'Checking cached LLVM WASM toolchain…', percent: 4 });
   const manager = new CompilerAssetManager({
     storage,
-    fetch: (url, init) => fetch(resolveAssetUrl(origin, String(url)), init),
+    fetch: (url, init) => fetch(resolveAssetUrl(origin, String(url), direct, mirrors), init),
     ...transferOptions(requestId)
   });
 
-  const resolved = await manager.ensure(localManifest, { offline });
+  const resolved = await manager.ensure(localManifest, { offline, ...(direct ? { localSources: { clang: `${origin}/toolchain/llvm.wasm` } } : {}) });
   compilerCacheState = resolved.cache;
 
   emitProgress(requestId, { stage: 'toolchain', message: 'Compiling LLVM WebAssembly module…', percent: 26 });
@@ -194,8 +193,10 @@ const ensureCompilerModule = async (origin, requestId, offline) => {
  * @param {string} requestId
  * @param {any} sdkManifest
  * @param {boolean} offline
+ * @param {boolean} [direct]
+ * @param {Record<string,string>} [mirrors]
  */
-const ensureTargetSdk = async (origin, requestId, sdkManifest, offline) => {
+const ensureTargetSdk = async (origin, requestId, sdkManifest, offline, direct = false, mirrors) => {
   const sdkKey = `${sdkManifest.name}-${sdkManifest.version}`;
   const existing = loadedSdks.get(sdkKey);
   if (existing) return existing;
@@ -245,7 +246,7 @@ const ensureTargetSdk = async (origin, requestId, sdkManifest, offline) => {
     for (const url of candidateUrls) {
       try {
         emitProgress(requestId, { stage: 'sdk', message: `Downloading ${sdkKey}…`, percent: 32 });
-        const downloaded = await downloadBytes(url, {
+        const downloaded = await downloadBytes(direct ? resolveAssetUrl(origin, url, true, mirrors) : url, {
           name: sdkKey,
           ...transferOptions(requestId)
         });
@@ -262,7 +263,7 @@ const ensureTargetSdk = async (origin, requestId, sdkManifest, offline) => {
 
     if (!zipBytes && sdkManifest.metadata?.composition) {
       emitProgress(requestId, { stage: 'sdk', message: `Composing ${sdkKey} from verified upstream sources…`, percent: 35 });
-      zipBytes = await composeSdkArchive(sdkManifest.metadata.composition, { storage, ...transferOptions(requestId), resolveUrl: (url) => resolveAssetUrl(origin, url) });
+      zipBytes = await composeSdkArchive(sdkManifest.metadata.composition, { storage, ...transferOptions(requestId), resolveUrl: (url) => resolveAssetUrl(origin, url, direct, mirrors) });
     }
     if (!zipBytes) {
       throw new Error(`Unable to acquire SDK '${sdkKey}': ${errors.join('; ')}`);
@@ -319,14 +320,16 @@ const ensureTargetSdk = async (origin, requestId, sdkManifest, offline) => {
  * @param {string} requestId
  * @param {any} boardManifest
  * @param {boolean} offline
+ * @param {boolean} [direct]
+ * @param {Record<string,string>} [mirrors]
  */
-const resolveBoardSdk = async (origin, requestId, boardManifest, offline) => {
+const resolveBoardSdk = async (origin, requestId, boardManifest, offline, direct = false, mirrors) => {
   for (const depName of Object.keys(boardManifest.dependencies ?? {})) {
     if (!depName.endsWith('-sdk')) continue;
     try {
-      const sdkManifest = await loadRegistryManifest(origin, depName, offline);
+      const sdkManifest = await loadRegistryManifest(origin, depName, offline, direct);
       if (sdkManifest.metadata?.distribution?.sha256) {
-        const sdk = await ensureTargetSdk(origin, requestId, sdkManifest, offline);
+        const sdk = await ensureTargetSdk(origin, requestId, sdkManifest, offline, direct, mirrors);
         return { name: depName, key: `${sdkManifest.name}-${sdkManifest.version}`, sdk };
       }
     } catch (error) {
@@ -360,27 +363,31 @@ const remapDiagnostics = (diagnostics, sourceMap, defaultFile = 'main/main.ino')
 /**
  * Build a complete project using the canonical `createWicroEngine` + `BrowserLlvmWasmToolchain`.
  * @param {string} requestId
- * @param {{origin:string,boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[],debugWasi?:boolean}} payload
+ * @param {{origin:string,boardId:string,framework?:string,projectFiles:Record<string,string>,offline?:boolean,clean?:boolean,formats?:string[],debugWasi?:boolean,directCors?:boolean,assetMirrors?:Record<string,string>}} payload
  */
 const handleBuild = async (requestId, payload) => {
   const startedAt = Date.now();
   if (payload.clean) incrementalObjectCache.clear();
+  if (payload.directCors) {
+    await getStorage();
+    if (storageBackend !== 'opfs') throw new Error('Persistent browser storage is required for direct builds to avoid repeated asset downloads');
+  }
 
   const parsedProject = parseProjectConfiguration(payload.projectFiles['wicro.json'] ?? '{}');
   if (!parsedProject.value) throw new Error(parsedProject.error ?? 'Invalid project JSON');
   assertNoPlatformIoHooks(payload.projectFiles, parsedProject.value);
-  const boardManifest = applyFrameworkConfiguration(await loadRegistryManifest(payload.origin, payload.boardId, Boolean(payload.offline)), payload.framework ?? parsedProject.value.framework);
-  const compiler = await ensureCompilerModule(payload.origin, requestId, Boolean(payload.offline));
-  const boardSdk = await resolveBoardSdk(payload.origin, requestId, boardManifest, Boolean(payload.offline));
+  const boardManifest = applyFrameworkConfiguration(await loadRegistryManifest(payload.origin, payload.boardId, Boolean(payload.offline), Boolean(payload.directCors)), payload.framework ?? parsedProject.value.framework);
+  const compiler = await ensureCompilerModule(payload.origin, requestId, Boolean(payload.offline), Boolean(payload.directCors), payload.assetMirrors);
+  const boardSdk = await resolveBoardSdk(payload.origin, requestId, boardManifest, Boolean(payload.offline), Boolean(payload.directCors), payload.assetMirrors);
 
   /** @type {Map<string, string|Uint8Array>} */
   const virtualStore = new Map();
   virtualStore.set(`registry/${payload.boardId}/package.json`, JSON.stringify(boardManifest));
   if ((payload.framework ?? parsedProject.value.framework) === 'freertos') {
-    virtualStore.set('registry/freertos-kernel-sdk/package.json', JSON.stringify(await loadRegistryManifest(payload.origin, 'freertos-kernel-sdk', Boolean(payload.offline))));
+    virtualStore.set('registry/freertos-kernel-sdk/package.json', JSON.stringify(await loadRegistryManifest(payload.origin, 'freertos-kernel-sdk', Boolean(payload.offline), Boolean(payload.directCors))));
   }
   for (const provider of boardManifest.metadata?.libraryProviders ?? []) {
-    const manifest = await loadRegistryManifest(payload.origin, provider, Boolean(payload.offline));
+    const manifest = await loadRegistryManifest(payload.origin, provider, Boolean(payload.offline), Boolean(payload.directCors));
     virtualStore.set(`registry/${provider}/package.json`, JSON.stringify(manifest));
   }
 
@@ -405,10 +412,10 @@ const handleBuild = async (requestId, payload) => {
   const host = {
     host: 'browser',
     libraryStorage: await getStorage(),
-    fetch: (url, init) => fetch(resolveAssetUrl(payload.origin, String(url)), init),
+    fetch: (url, init) => fetch(resolveAssetUrl(payload.origin, String(url), Boolean(payload.directCors), payload.assetMirrors), init),
     downloadControl: downloadControls.get(requestId),
     downloadProgress: transferOptions(requestId).progress,
-    resolveLibraryArtifact: libraryArtifactResolver(payload.origin),
+    resolveLibraryArtifact: payload.directCors ? undefined : libraryArtifactResolver(payload.origin),
     offline: Boolean(payload.offline),
     sdkCacheDirectory: sdkPrefix,
     async readFile(path, options) {
