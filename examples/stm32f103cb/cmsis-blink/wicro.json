@@ -1,0 +1,5 @@
+{
+  "name": "stm32f103cb-cmsis-blink",
+  "board": "stm32f103cb",
+  "framework": "cmsis"
+}

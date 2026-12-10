@@ -115,9 +115,25 @@ export const freeRtosFrameworkAdapter = Object.freeze({
   name: 'FreeRTOS'
 });
 
+/** @type {import('./registry.js').FrameworkAdapter} */
+export const cmsisFrameworkAdapter = Object.freeze({
+  ...bareMetalFrameworkAdapter,
+  id: 'cmsis',
+  name: 'CMSIS'
+});
+
+/** @type {import('./registry.js').FrameworkAdapter} */
+export const stm32HalFrameworkAdapter = Object.freeze({
+  ...bareMetalFrameworkAdapter,
+  id: 'stm32-hal',
+  name: 'STM32 HAL/LL'
+});
+
 export const BUILTIN_FRAMEWORKS = Object.freeze([
   arduinoFrameworkAdapter,
   bareMetalFrameworkAdapter,
   espIdfFrameworkAdapter,
-  freeRtosFrameworkAdapter
+  freeRtosFrameworkAdapter,
+  cmsisFrameworkAdapter,
+  stm32HalFrameworkAdapter
 ]);

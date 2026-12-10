@@ -19,13 +19,13 @@ The shared engine in `packages/core/src/index.js` contains **no board- or vendor
 
 Project headers are staged for both Node and browser compilers, preserving their project-relative paths. Source files search their own directory for quoted includes, and search the project root and `build.includeDirs` after SDK include directories. These project-wide directories are also available to library and framework compilation. Header changes invalidate cached objects. Paths outside the project are not supported. Uppercase `.S` assembly sources are preprocessed; lowercase `.s` sources are assembled directly.
 
-Framework adapters alone do not provide a complete SDK recipe. In particular, the ESP32-C3 Arduino recipe does not build ESP-IDF projects; selecting ESP-IDF for that board is rejected until an ESP-IDF-specific recipe is available.
+Framework adapters alone do not provide a complete SDK recipe. In particular, the ESP32-C3 Arduino recipe does not build ESP-IDF projects; selecting ESP-IDF for that board is rejected until an ESP-IDF-specific recipe is available. The cached Arduino-ESP32 2.0.17 SDK contains ESP-IDF 4.4.7 headers and precompiled components with a fixed `sdkconfig.h` that enables Arduino autostart; it is not a configurable, standalone ESP-IDF SDK.
 
 ## Module Structure
 
 - `packages/core/src/platform/registry.js` — `WicroPlatformRegistry` and canonical JSDoc interfaces (`ArchitectureDescriptor`, `PlatformAdapter`, `BoardDescriptor`, `FrameworkAdapter`, `FirmwareFormatHandler`, `ProgrammerDescriptor`).
 - `packages/core/src/platform/architectures.js` — `BUILTIN_ARCHITECTURES` (`riscv32`, `riscv64`, `xtensa`, `armv6m`, `armv7-m`, `armv7e-m`, `armv8m-mainline`, `avr`) and `resolveArchitectureTargetArgs()`.
-- `packages/core/src/platform/frameworks.js` — Arduino, bare-metal, ESP-IDF and FreeRTOS framework adapters.
+- `packages/core/src/platform/frameworks.js` — Arduino, bare-metal, CMSIS, STM32 HAL/LL, ESP-IDF and FreeRTOS framework adapters.
 - `packages/core/src/platform/stm32-freertos.js` — verified FreeRTOS kernel acquisition and STM32F401RC Cortex-M4F build configuration.
 - `packages/core/src/platform/formats.js` — `elfFormatHandler`, `flatBinFormatHandler`, `intelHexFormatHandler`, `uf2FormatHandler`, `esp32C3BinFormatHandler`.
 - `packages/core/src/platform/esp32.js` — `ESP32_C3_ARDUINO_RECIPE`, `prepareEsp32C3LinkerScripts()`, and `esp32C3PlatformAdapter`.
@@ -39,6 +39,16 @@ Framework adapters alone do not provide a complete SDK recipe. In particular, th
 - `scripts/package-esp32-c3-sdk.js` — development-time asset packager emitting `dist/assets/esp32-c3-sdk-<version>.zip` and `dist/assets/distribution-manifest.json`.
 
 Browser WASI tracing is disabled by default; compiler and linker diagnostics are still reported normally. To investigate a build, pass `debugWasi: true` to `BrowserLlvmWasmToolchain` or to `WicroBuildClient.build()`; traces go to the developer console. The browser build client bypasses the incremental object cache for a traced build so that compile operations are visible.
+
+## STM32 CMSIS And HAL/LL
+
+The `stm32f103cb`, `stm32f103c8`, `stm32f401rc` and `stm32-black-pill` (F411CE) boards support the `cmsis` and `stm32-hal` frameworks using the checksum-verified family SDK. The recipe compiles ST's CMSIS device system source and uses the project's startup file and linker script. The default reset clock is 8 MHz on F1 and 16 MHz on F4; applications must configure any other clock themselves. F4 builds default to the compiler's soft-float ABI unless the project supplies compatible FPU flags and libraries.
+
+The CMSIS example can be built with `wicro build --project=examples/stm32f103cb/cmsis-blink --offline` after caching the SDK. It uses PC13 and a minimal exception vector table; projects using interrupts must provide suitable vectors and handlers. Its linker script targets the 128 KiB F103CB, not the 64 KiB F103C8. No hardware verification is claimed. Board-declared startup sources may be C, C++ or assembly; uppercase `.S` sources are preprocessed, including when not listed among the project sources.
+
+For `stm32-hal`, set `build.stm32DriverSources` to the required SDK source filenames, for example `["stm32f1xx_hal_gpio.c", "stm32f1xx_hal_gpio_ex.c"]`. An empty or omitted list supports header-only LL code. Selected HAL sources enable `USE_HAL_DRIVER`; selected LL sources enable `USE_FULL_LL_DRIVER`. Supply the correct project `stm32f1xx_hal_conf.h` for HAL and explicitly select any dependent drivers; missing files or symbols fail the build. Project startup, linker layout, interrupt handlers, clocks, peripheral configuration and C++ initialization remain application responsibilities.
+
+Run `WICRO_STM32_CMSIS_BUILD=1 node --test --test-name-pattern='CMSIS|HAL GPIO|LL GPIO' tests/platform-architecture.test.js` with the compiler and STM32F1/F4 SDKs cached. These checks cover F103C8/CB CMSIS builds, Node/browser F103CB CMSIS binary parity, and F103CB/F401RC/F411CE HAL/LL GPIO linking, not all drivers or physical operation. Other STM32 families and ESP-IDF still need their own SDK-backed recipes and validation.
 
 ## Extension Example
 

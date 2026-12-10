@@ -114,7 +114,7 @@ export const validatePlatformConfiguration = (config, boards) => {
   if (config.toolchain !== undefined && config.toolchain !== 'llvm-wasm') issues.push('The browser requires the llvm-wasm toolchain.');
   if (config.build !== undefined && !isConfigurationObject(config.build)) issues.push('build must be an object.');
   if (isConfigurationObject(config.build)) {
-    for (const field of ['flags', 'defines', 'sources', 'formats', 'includeDirs']) {
+    for (const field of ['flags', 'defines', 'sources', 'formats', 'includeDirs', 'stm32DriverSources']) {
       if (config.build[field] !== undefined && (!Array.isArray(config.build[field]) || !config.build[field].every((/** @type {unknown} */ item) => typeof item === 'string'))) issues.push(`build.${field} must be an array of strings.`);
     }
     if (config.build.clockHz !== undefined) issues.push('CPU clock overrides have no implemented clock-control recipe; remove build.clockHz.');

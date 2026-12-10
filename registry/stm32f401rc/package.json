@@ -55,6 +55,30 @@
       "protocol": "dfuse"
     },
     "frameworkConfigurations": {
+      "cmsis": {
+        "dependencies": { "stm32-f4-arduino-sdk": "^1.0.0", "llvm-wasm": "^1.0.1" },
+        "replaceDependencies": true,
+        "metadata": {
+          "clockHz": 16000000,
+          "cmsis": {
+            "series": "STM32F4xx",
+            "productLine": "STM32F401xC",
+            "systemSource": "framework/system/Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/system_stm32f4xx.c"
+          }
+        }
+      },
+      "stm32-hal": {
+        "dependencies": { "stm32-f4-arduino-sdk": "^1.0.0", "llvm-wasm": "^1.0.1" },
+        "replaceDependencies": true,
+        "metadata": {
+          "clockHz": 16000000,
+          "cmsis": {
+            "series": "STM32F4xx",
+            "productLine": "STM32F401xC",
+            "systemSource": "framework/system/Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/system_stm32f4xx.c"
+          }
+        }
+      },
       "freertos": {
         "dependencies": { "stm32-f4-arduino-sdk": "^1.0.0" },
         "metadata": { "clockHz": 16000000 }

@@ -37,6 +37,33 @@
     },
     "framework": "bare-metal",
     "frameworkConfigurations": {
+      "stm32-hal": {
+        "dependencies": { "stm32-f1-arduino-sdk": "^1.0.0", "llvm-wasm": "^1.0.1" },
+        "replaceDependencies": true,
+        "metadata": {
+          "clockHz": 8000000,
+          "cmsis": {
+            "series": "STM32F1xx",
+            "productLine": "STM32F103xB",
+            "systemSource": "framework/system/Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/system_stm32f1xx.c"
+          }
+        }
+      },
+      "cmsis": {
+        "dependencies": {
+          "stm32-f1-arduino-sdk": "^1.0.0",
+          "llvm-wasm": "^1.0.1"
+        },
+        "replaceDependencies": true,
+        "metadata": {
+          "clockHz": 8000000,
+          "cmsis": {
+            "series": "STM32F1xx",
+            "productLine": "STM32F103xB",
+            "systemSource": "framework/system/Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/system_stm32f1xx.c"
+          }
+        }
+      },
       "arduino": {
         "dependencies": {
           "stm32-f1-arduino-sdk": "^1.0.0"

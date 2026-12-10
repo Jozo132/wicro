@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -19,8 +19,146 @@ import { SdkLifecycleManager, sha256Bytes } from '../packages/registry/src/sdk.j
 import { CompilerAssetManager } from '../packages/registry/src/compiler-assets.js';
 import { applyPlatformIoSettings } from '../packages/core/src/platformio-settings.js';
 import { buildNodeProject } from '../packages/wicro/src/node-build.js';
+import { stm32BareMetalPlatformAdapter } from '../packages/core/src/platform/stm32.js';
 
 const llvmPath = resolve('toolchain/llvm-wasm/cache/llvm.wasm');
+
+test('STM32 explicit startup sources retain their language and preprocessing', async () => {
+  for (const [path, language, flags] of [['startup.c', 'c', []], ['startup.cpp', 'c++', []], ['startup.s', 'assembly', []], ['startup.S', 'assembly', ['-x', 'assembler-with-cpp']]]) {
+    const config = await stm32BareMetalPlatformAdapter.resolveCompileConfig(/** @type {any} */ ({
+      host: { readFile: async () => 'startup' },
+      board: { id: 'test', framework: 'bare-metal', clockHz: 8000000, build: { startupSource: `src/${path}` }, metadata: {} },
+      project: 'project', projectManifest: {}, sourcePaths: [], sdk: { includeDirs: [] }
+    }));
+    assert.equal(config.extraUnits?.[0]?.language, language);
+    assert.deepEqual(config.extraUnits?.[0]?.compilerFlags, ['-iquote', '/tmp/project/src', ...flags]);
+  }
+});
+
+for (const board of ['stm32f103cb', 'stm32f103c8']) {
+  test(`${board} CMSIS example builds with the genuine cached SDK`, { skip: process.env.WICRO_STM32_CMSIS_BUILD !== '1', timeout: 120000 }, async () => {
+    const project = await mkdtemp(join(tmpdir(), 'wicro-cmsis-'));
+    try {
+      await cp('examples/stm32f103cb/cmsis-blink', project, { recursive: true });
+      if (board === 'stm32f103c8') {
+        const script = await readFile(join(project, 'stm32f103cb.ld'), 'utf8');
+        await writeFile(join(project, 'stm32f103c8.ld'), script.replace('LENGTH = 128K', 'LENGTH = 64K'));
+      }
+      const result = await buildNodeProject({ project, board, llvmPath, offline: true });
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const value = /** @type {{framework:string,bin:string,elf:string}} */ (result.value);
+      assert.equal(value.framework, 'cmsis');
+      const bin = await readFile(value.bin);
+      const elf = await readFile(value.elf);
+      assert.ok(bin.length > 0);
+      assert.ok(elf.includes(Buffer.from('SystemInit')));
+      assert.ok(elf.includes(Buffer.from('SystemCoreClockUpdate')));
+      assert.equal(elf.readUInt32LE(24), bin.readUInt32LE(4));
+    } finally { await rm(project, { recursive: true, force: true }); }
+  });
+}
+
+test('STM32F103CB HAL GPIO firmware links genuine selected SDK drivers', { skip: process.env.WICRO_STM32_CMSIS_BUILD !== '1', timeout: 120000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-stm32-hal-'));
+  try {
+    await cp('examples/stm32f103cb/cmsis-blink', project, { recursive: true });
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'stm32f103cb', framework: 'stm32-hal', build: { sources: ['main.c'], stm32DriverSources: ['stm32f1xx_hal_gpio.c', 'stm32f1xx_hal_gpio_ex.c'] } }));
+    await writeFile(join(project, 'stm32f1xx_hal_conf.h'), '#ifndef WICRO_HAL_CONF_H\n#define WICRO_HAL_CONF_H\n#define HAL_MODULE_ENABLED\n#define HAL_GPIO_MODULE_ENABLED\n#define HAL_RCC_MODULE_ENABLED\n#include "stm32f1xx_hal_gpio.h"\n#include "stm32f1xx_hal_rcc.h"\n#define assert_param(value) ((void)0U)\n#endif\n');
+    await writeFile(join(project, 'main.c'), '#include "stm32f1xx_hal.h"\nint main(void) { __HAL_RCC_GPIOC_CLK_ENABLE(); GPIO_InitTypeDef config = { .Pin = GPIO_PIN_13, .Mode = GPIO_MODE_OUTPUT_PP, .Speed = GPIO_SPEED_FREQ_LOW }; HAL_GPIO_Init(GPIOC, &config); for (;;) HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13); }');
+    const result = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const value = /** @type {{framework:string,bin:string,elf:string}} */ (result.value);
+    assert.equal(value.framework, 'stm32-hal');
+    assert.ok((await readFile(value.bin)).length > 0);
+    const elf = await readFile(value.elf);
+    assert.ok(elf.includes(Buffer.from('HAL_GPIO_Init')));
+    assert.ok(elf.includes(Buffer.from('HAL_GPIO_TogglePin')));
+  } finally { await rm(project, { recursive: true, force: true }); }
+});
+
+test('STM32F103CB LL GPIO firmware links without a HAL configuration', { skip: process.env.WICRO_STM32_CMSIS_BUILD !== '1', timeout: 120000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-stm32-ll-'));
+  try {
+    await cp('examples/stm32f103cb/cmsis-blink', project, { recursive: true });
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'stm32f103cb', framework: 'stm32-hal', build: { sources: ['main.c'], stm32DriverSources: ['stm32f1xx_ll_gpio.c'] } }));
+    await writeFile(join(project, 'main.c'), '#include "stm32f1xx_ll_gpio.h"\n#include "stm32f1xx_ll_bus.h"\nint main(void) { LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_GPIOC); LL_GPIO_InitTypeDef config; LL_GPIO_StructInit(&config); config.Pin = LL_GPIO_PIN_13; config.Mode = LL_GPIO_MODE_OUTPUT; LL_GPIO_Init(GPIOC, &config); for (;;) LL_GPIO_TogglePin(GPIOC, LL_GPIO_PIN_13); }');
+    const result = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const value = /** @type {{elf:string}} */ (result.value);
+    assert.ok((await readFile(value.elf)).includes(Buffer.from('LL_GPIO_Init')));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'stm32f103cb', framework: 'stm32-hal', build: { sources: ['main.c'] } }));
+    await writeFile(join(project, 'main.c'), '#include "stm32f1xx_ll_gpio.h"\n#include "stm32f1xx_ll_bus.h"\nint main(void) { LL_APB2_GRP1_EnableClock(LL_APB2_GRP1_PERIPH_GPIOC); LL_GPIO_SetPinMode(GPIOC, LL_GPIO_PIN_13, LL_GPIO_MODE_OUTPUT); for (;;) LL_GPIO_TogglePin(GPIOC, LL_GPIO_PIN_13); }');
+    const inlineResult = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(inlineResult.ok, true, JSON.stringify(inlineResult.diagnostics));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board: 'stm32f103cb', framework: 'stm32-hal', build: { sources: ['main.c'], stm32DriverSources: ['../stm32f1xx_ll_gpio.c'] } }));
+    const invalid = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(invalid.ok, false);
+    assert.match(invalid.diagnostics?.[0]?.message ?? '', /build\.stm32DriverSources must list/);
+  } finally { await rm(project, { recursive: true, force: true }); }
+});
+
+test('STM32F103CB CMSIS firmware matches between Node and browser WASM', { skip: process.env.WICRO_STM32_CMSIS_BUILD !== '1', timeout: 120000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-cmsis-parity-'));
+  try {
+    await cp('examples/stm32f103cb/cmsis-blink', project, { recursive: true });
+    const nodeResult = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(nodeResult.ok, true, JSON.stringify(nodeResult.diagnostics));
+    const sdkRoot = join(defaultWicroCacheDirectory(), 'stm32-f1-arduino-sdk-1.0.0');
+    const systemSource = 'framework/system/Drivers/CMSIS/Device/ST/STM32F1xx/Source/Templates/system_stm32f1xx.c';
+    /** @type {Array<[string,Uint8Array]>} */
+    const sdkFiles = [[systemSource, await readFile(join(sdkRoot, systemSource))]];
+    const collect = async (/** @type {string} */ relative) => {
+      for (const entry of await readdir(join(sdkRoot, relative), { withFileTypes: true })) {
+        const path = `${relative}/${entry.name}`;
+        if (entry.isDirectory()) await collect(path);
+        else if (entry.isFile() && /\.(h|hpp|inc)$/i.test(entry.name)) sdkFiles.push([path, await readFile(join(sdkRoot, path))]);
+      }
+    };
+    for (const directory of ['clang/include', 'gcc/include', 'gcc/include-fixed', 'sysroot/include', 'cmsis/Core/Include', 'framework/system/Drivers/CMSIS/Device/ST/STM32F1xx/Include']) await collect(directory);
+    /** @type {Array<[string,string|Uint8Array]>} */
+    const entries = [['registry/stm32f103cb/package.json', await readFile('registry/stm32f103cb/package.json', 'utf8')]];
+    for (const name of ['wicro.json', 'main.c', 'startup.c', 'stm32f103cb.ld']) entries.push([`project/${name}`, await readFile(join(project, name), 'utf8')]);
+    const sdkPrefix = 'sdk-cache/stm32-f1';
+    const store = new Map([...entries, ...sdkFiles.map(([name, bytes]) => /** @type {[string,Uint8Array]} */ ([`${sdkPrefix}/${name}`, bytes]))]);
+    const module = await WebAssembly.compile(Uint8Array.from(await readFile(llvmPath)).buffer);
+    const directory = buildWasiDirectoryMap(sdkFiles);
+    const host = { ...createMemoryHost(store), sdkCacheDirectory: sdkPrefix, offline: true };
+    const browser = createWicroEngine({ host, toolchain: new BrowserLlvmWasmToolchain({ loadModule: async () => module, resolvePreopen: async () => directory }) });
+    const browserResult = await browser.execute({ command: 'build', project: 'project' });
+    assert.equal(browserResult.ok, true, JSON.stringify(browserResult.diagnostics));
+    const nodeValue = /** @type {{elf:string,bin:string}} */ (nodeResult.value);
+    assert.equal(Buffer.compare(/** @type {Uint8Array} */ (store.get('project/.wicro/build/firmware.elf')), await readFile(nodeValue.elf)), 0);
+    assert.equal(Buffer.compare(/** @type {Uint8Array} */ (store.get('project/.wicro/build/firmware.bin')), await readFile(nodeValue.bin)), 0);
+  } finally { await rm(project, { recursive: true, force: true }); }
+});
+
+for (const [board, linker, flash, ram] of [['stm32f401rc', 'stm32f401rc.ld', '256K', '64K'], ['stm32-black-pill', 'stm32f411ce.ld', '512K', '128K']]) {
+test(`${board} CMSIS and HAL GPIO firmware build with the genuine F4 SDK`, { skip: process.env.WICRO_STM32_CMSIS_BUILD !== '1', timeout: 120000 }, async () => {
+  const project = await mkdtemp(join(tmpdir(), 'wicro-stm32f4-'));
+  try {
+    await cp('examples/stm32f103cb/cmsis-blink', project, { recursive: true });
+    const script = await readFile(join(project, 'stm32f103cb.ld'), 'utf8');
+    await writeFile(join(project, linker), script.replace('LENGTH = 128K', `LENGTH = ${flash}`).replace('LENGTH = 20K', `LENGTH = ${ram}`));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board, framework: 'cmsis', build: { sources: ['main.c'] } }));
+    await writeFile(join(project, 'main.c'), '#include "stm32f4xx.h"\nint main(void) { RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN; GPIOC->MODER = (GPIOC->MODER & ~(3UL << 26)) | (1UL << 26); for (;;) GPIOC->ODR ^= 1UL << 13; }');
+    const cmsis = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(cmsis.ok, true, JSON.stringify(cmsis.diagnostics));
+    const cmsisValue = /** @type {{elf:string,bin:string}} */ (cmsis.value);
+    assert.equal((await readFile(cmsisValue.elf)).readUInt32LE(24), (await readFile(cmsisValue.bin)).readUInt32LE(4));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board, framework: 'stm32-hal', build: { sources: ['main.c'], stm32DriverSources: ['stm32f4xx_hal_gpio.c'] } }));
+    await writeFile(join(project, 'stm32f4xx_hal_conf.h'), '#ifndef WICRO_HAL_CONF_H\n#define WICRO_HAL_CONF_H\n#define HAL_MODULE_ENABLED\n#define HAL_GPIO_MODULE_ENABLED\n#define HAL_RCC_MODULE_ENABLED\n#include "stm32f4xx_hal_gpio.h"\n#include "stm32f4xx_hal_rcc.h"\n#define assert_param(value) ((void)0U)\n#endif\n');
+    await writeFile(join(project, 'main.c'), '#include "stm32f4xx_hal.h"\nint main(void) { __HAL_RCC_GPIOC_CLK_ENABLE(); GPIO_InitTypeDef config = { .Pin = GPIO_PIN_13, .Mode = GPIO_MODE_OUTPUT_PP, .Speed = GPIO_SPEED_FREQ_LOW }; HAL_GPIO_Init(GPIOC, &config); for (;;) HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13); }');
+    const hal = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(hal.ok, true, JSON.stringify(hal.diagnostics));
+    assert.ok((await readFile(/** @type {{elf:string}} */ (hal.value).elf)).includes(Buffer.from('HAL_GPIO_Init')));
+    await writeFile(join(project, 'wicro.json'), JSON.stringify({ board, framework: 'stm32-hal', build: { sources: ['main.c'], stm32DriverSources: ['stm32f4xx_ll_gpio.c'] } }));
+    await writeFile(join(project, 'main.c'), '#include "stm32f4xx_ll_gpio.h"\n#include "stm32f4xx_ll_bus.h"\nint main(void) { LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOC); LL_GPIO_InitTypeDef config; LL_GPIO_StructInit(&config); config.Pin = LL_GPIO_PIN_13; config.Mode = LL_GPIO_MODE_OUTPUT; LL_GPIO_Init(GPIOC, &config); for (;;) LL_GPIO_TogglePin(GPIOC, LL_GPIO_PIN_13); }');
+    const ll = await buildNodeProject({ project, llvmPath, offline: true });
+    assert.equal(ll.ok, true, JSON.stringify(ll.diagnostics));
+    assert.ok((await readFile(/** @type {{elf:string}} */ (ll.value).elf)).includes(Buffer.from('LL_GPIO_Init')));
+  } finally { await rm(project, { recursive: true, force: true }); }
+});
+}
 
 test('PlatformIO settings translate registry dependencies and reject unsupported behavior', () => {
   const project = { board: 'esp32-c3-supermini', framework: 'arduino' };

@@ -580,7 +580,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
 
   // Phase 5: Resolve platform compile configuration
   const compileConfig = platform
-    ? await platform.resolveCompileConfig({ host, board: boardDescriptor, project, projectManifest, sdk, libraryFiles: libraries.files })
+    ? await platform.resolveCompileConfig({ host, board: boardDescriptor, project, projectManifest, sourcePaths, sdk, libraryFiles: libraries.files })
     : {
         compilerFlags: [...(projectManifest.build?.flags ?? [])],
         includeDirs: [...sdk.includeDirs],

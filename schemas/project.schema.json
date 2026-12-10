@@ -51,6 +51,7 @@
         "defines": { "type": "array", "items": { "type": "string" } },
         "sources": { "type": "array", "items": { "type": "string" } },
         "includeDirs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "stm32DriverSources": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "picoFrameworkLibraryAllowlist": { "type": "array", "items": { "type": "string", "minLength": 1 } }
       }
     }
