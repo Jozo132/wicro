@@ -54,6 +54,16 @@ export const createLibraryCompilePlan = (installed) => {
         const condition = 'defined(ESP8266) || defined(ESP32) || defined(AIR105)';
         if (source.split(condition).length !== 6) throw new Error('Unexpected VovkPLCRuntime EEPROM implementation');
         files[`${prefix}/${name}`] = new TextEncoder().encode(source.replaceAll(condition, `${condition} || defined(ARDUINO_ARCH_RP2040)`));
+      } else if (entry.release.id === 'archive/VovkPLCRuntime' && entry.release.sha256 === '7cbed81347dfd3fface373874b9bbdcfbea839f0bbd339b336e877d4f00fa4a0' && name === 'src/tools/arithmetics/methods-comms.h') {
+        const source = new TextDecoder().decode(bytes);
+        const namespace = 'namespace PLCMethods {';
+        if (source.split(namespace).length !== 2) throw new Error('Unexpected VovkPLCRuntime communications implementation');
+        files[`${prefix}/${name}`] = new TextEncoder().encode(source.replace(namespace, `${namespace}\n    static RuntimeError handle_COMMS(RuntimeStack& stack, u8* memory, u8* program, u32 prog_size, u32& index);`));
+      } else if (entry.release.id === 'arduino/Ethernet' && entry.release.sha256 === 'e8688e417039c79d547d005f4deecbdaffde965823cfa79f64a18d67df1112d6' && name === 'src/Ethernet.h') {
+        const source = new TextDecoder().decode(bytes);
+        const declaration = '\tvirtual void begin();';
+        if (source.split(declaration).length !== 2) throw new Error('Unexpected EthernetServer implementation');
+        files[`${prefix}/${name}`] = new TextEncoder().encode(source.replace(declaration, `${declaration}\n#if defined(ARDUINO_ARCH_ESP32)\n\tvirtual void begin(uint16_t port) { if (port) _port = port; begin(); }\n#endif`));
       } else files[`${prefix}/${name}`] = bytes;
     }
     includeDirs.push(...metadata.includeRoots.map((root) => `${prefix}${root ? `/${root}` : ''}`));

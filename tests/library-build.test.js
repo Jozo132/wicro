@@ -14,6 +14,28 @@ import { sha256Bytes } from '../packages/registry/src/sdk.js';
 
 const llvmPath = resolve('toolchain/llvm-wasm/cache/llvm.wasm');
 
+test('pinned Ethernet library implements the ESP32 server interface without changing cached files', () => {
+  const source = 'class EthernetServer {\n\tvirtual void begin();\n};';
+  const path = 'src/Ethernet.h';
+  const files = { 'library.properties': new TextEncoder().encode('name=Ethernet\nversion=2.0.2'), [path]: new TextEncoder().encode(source) };
+  const release = /** @type {import('../packages/registry/src/library-catalog.js').LibraryRelease} */ ({ id: 'arduino/Ethernet', provider: 'arduino', name: 'Ethernet', version: '2.0.2', sha256: 'e8688e417039c79d547d005f4deecbdaffde965823cfa79f64a18d67df1112d6' });
+  const plan = createLibraryCompilePlan([{ release, files }]);
+  assert.match(new TextDecoder().decode(plan.files[`libraries/${release.sha256}/${path}`]), /#if defined\(ARDUINO_ARCH_ESP32\)\n\s*virtual void begin\(uint16_t port\)/);
+  assert.equal(new TextDecoder().decode(files[path]), source);
+  assert.throws(() => createLibraryCompilePlan([{ release, files: { ...files, [path]: new TextEncoder().encode('unexpected') } }]), /Unexpected EthernetServer implementation/);
+});
+
+test('pinned editor runtime declares the communications dispatcher without changing cached files', () => {
+  const source = 'namespace PLCMethods {\n}';
+  const path = 'src/tools/arithmetics/methods-comms.h';
+  const files = { 'library.properties': new TextEncoder().encode('name=VovkPLCRuntime\nversion=0.1.0'), [path]: new TextEncoder().encode(source) };
+  const release = /** @type {import('../packages/registry/src/library-catalog.js').LibraryRelease} */ ({ id: 'archive/VovkPLCRuntime', provider: 'archive', name: 'VovkPLCRuntime', version: '0.1.0', sha256: '7cbed81347dfd3fface373874b9bbdcfbea839f0bbd339b336e877d4f00fa4a0' });
+  const plan = createLibraryCompilePlan([{ release, files }]);
+  assert.match(new TextDecoder().decode(plan.files[`libraries/${release.sha256}/${path}`]), /namespace PLCMethods \{\n\s*static RuntimeError handle_COMMS\(/);
+  assert.equal(new TextDecoder().decode(files[path]), source);
+  assert.throws(() => createLibraryCompilePlan([{ release, files: { ...files, [path]: new TextEncoder().encode('unexpected') } }]), /Unexpected VovkPLCRuntime communications implementation/);
+});
+
 test('pinned Vovk runtime enables Pico EEPROM initialization and commit without changing cached files', () => {
   const condition = 'defined(ESP8266) || defined(ESP32) || defined(AIR105)';
   const source = Array.from({ length: 5 }, () => `#if ${condition}\n#endif`).join('\n');

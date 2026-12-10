@@ -21,6 +21,8 @@ Project headers are staged for both Node and browser compilers, preserving their
 
 Framework adapters alone do not provide a complete SDK recipe. In particular, the ESP32-C3 Arduino recipe does not build ESP-IDF projects; selecting ESP-IDF for that board is rejected until an ESP-IDF-specific recipe is available. The cached Arduino-ESP32 2.0.17 SDK contains ESP-IDF 4.4.7 headers and precompiled components with a fixed `sdkconfig.h` that enables Arduino autostart; it is not a configurable, standalone ESP-IDF SDK.
 
+For the checksum-pinned Arduino Ethernet 2.0.2 archive, the shared library plan supplies the ESP32 `Server::begin(uint16_t)` override without altering the cached archive. For the VovkPLCRuntime `cd36aac789ca9639686e583dd4c56162b6779f35` archive, it adds a missing communications dispatcher declaration in memory. These adjustments apply in both Node and browser toolchains and reject unexpected source layouts.
+
 ## Module Structure
 
 - `packages/core/src/platform/registry.js` — `WicroPlatformRegistry` and canonical JSDoc interfaces (`ArchitectureDescriptor`, `PlatformAdapter`, `BoardDescriptor`, `FrameworkAdapter`, `FirmwareFormatHandler`, `ProgrammerDescriptor`).
