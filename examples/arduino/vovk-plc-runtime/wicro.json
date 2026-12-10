@@ -2,7 +2,8 @@
   "name": "arduino-vovk-plc-runtime",
   "framework": "arduino",
   "build": {
-    "sources": ["main.ino"]
+    "sources": ["main.ino"],
+    "picoFrameworkLibraryAllowlist": ["EEPROM"]
   },
   "libraries": [
     {

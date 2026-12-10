@@ -15,6 +15,9 @@ export const avrArduinoPlatformAdapter = Object.freeze({
     const build = /** @type {{sources?:string[],flags?:string[],defines?:string[]}} */ (projectManifest.build ?? {});
     const paths = inventory.filter((path) => /^core\/[^/]+\.(c|cpp|S)$/.test(path) && (recipe.usb || !/\/(CDC|USBCore|PluggableUSB)\.cpp$/.test(path)));
     const wdt = String(await host.readFile(`${root}/avr/include/avr/wdt.h`, { encoding: 'utf8' })).replace(/"I"\s+(\(_SFR_IO_ADDR\(_WD_CONTROL_REG\)\))/g, '"n" $1');
+    const pgmspace = String(await host.readFile(`${root}/avr/include/avr/pgmspace.h`, { encoding: 'utf8' }))
+      .replace('#define __ATTR_PROGMEM__ __attribute__((__progmem__))', '#define __ATTR_PROGMEM__ __attribute__((__section__(".progmem.data")))')
+      .replace(/^(typedef\s+[^;\n]+)\s+PROGMEM\s+(prog_\w+;)/gm, '$1 $2');
     const includeDirs = ['compat', '/sdk/core', `/sdk/variants/${recipe.variant}`, '/sdk/avr/include', '/sdk/gcc/include'];
     let scan = '';
     for (const path of build.sources ?? ['main.ino']) scan += String(await host.readFile(`${project}/${path}`, { encoding: 'utf8' }));
@@ -40,7 +43,7 @@ export const avrArduinoPlatformAdapter = Object.freeze({
       if (typeof source !== 'string') throw new Error(`Missing AVR Arduino source ${path}`);
       extraUnits.push({ name: path.replace(/\W/g, '_') + '.o', source, language: path.endsWith('.S') ? 'assembly' : path.endsWith('.cpp') ? 'c++' : 'c', includeDirs: ['/sdk/' + path.split('/').slice(0, -1).join('/')], compilerFlags: path.endsWith('.S') ? ['-x', 'assembler-with-cpp'] : [] });
     }
-    return { compilerFlags: ['-std=gnu++11', '-Os', '-ffunction-sections', '-fdata-sections', '-fno-builtin', '-Wno-unknown-attributes', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', ...(build.flags ?? [])], defines: [`F_CPU=${board.clockHz}L`, 'ARDUINO=10819', `ARDUINO_AVR_${recipe.name}`, 'ARDUINO_ARCH_AVR', '__DELAY_BACKWARD_COMPATIBLE__', ...(recipe.usb ? ['USB_VID=0x2341', 'USB_PID=0x8036', 'USB_MANUFACTURER="Arduino"', 'USB_PRODUCT="Arduino Leonardo"'] : []), ...(build.defines ?? [])], includeDirs, files: { 'compat/avr/wdt.h': wdt }, preopens: { '/sdk': root }, extraUnits };
+    return { compilerFlags: ['-std=gnu++11', '-Oz', '-ffunction-sections', '-fdata-sections', '-fno-builtin', '-Wno-unknown-attributes', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics', ...(build.flags ?? [])], defines: [`F_CPU=${board.clockHz}L`, 'ARDUINO=10819', `ARDUINO_AVR_${recipe.name}`, 'ARDUINO_ARCH_AVR', '__DELAY_BACKWARD_COMPATIBLE__', '__STDC_LIMIT_MACROS', ...(recipe.usb ? ['USB_VID=0x2341', 'USB_PID=0x8036', 'USB_MANUFACTURER="Arduino"', 'USB_PRODUCT="Arduino Leonardo"'] : []), ...(build.defines ?? [])], includeDirs, files: { 'compat/avr/wdt.h': wdt, 'compat/avr/pgmspace.h': pgmspace }, preopens: { '/sdk': root }, extraUnits };
   },
   async prepareLinkPlan({ host, board, compiledObjects }) {
     const root = host.sdkCacheDirectory, recipe = /** @type {AvrArduinoRecipe} */ (board.metadata.avr);

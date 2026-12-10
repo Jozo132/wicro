@@ -420,6 +420,30 @@ const discoverSourceFiles = async (host, directory, visited = new Set()) => {
   return sources;
 };
 
+/** @param {WicroHostAdapter} host @param {string} directory @param {string} relative @param {Record<string,string>} headers */
+const collectProjectHeaders = async (host, directory, relative, headers) => {
+  if (!host.readdir) return;
+  let names;
+  try { names = await host.readdir(directory); } catch { return; }
+  for (const name of names.sort()) {
+    if (name === '.git' || name === '.wicro' || name === 'node_modules') continue;
+    const path = relative ? `${relative}/${name}` : name;
+    const fullPath = `${directory}/${name}`;
+    if (!/\.(h|hh|hpp|hxx|inc|inl|ipp|tpp|def)$/i.test(name)) {
+      await collectProjectHeaders(host, fullPath, path, headers);
+      continue;
+    }
+    try {
+      const value = await host.readFile(fullPath, { encoding: 'utf8' });
+      if (typeof value !== 'string') throw new Error(`Project header is not text: ${path}`);
+      headers[`project/${path}`] = value;
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error)?.code && /** @type {NodeJS.ErrnoException} */ (error).code !== 'EISDIR') throw error;
+      await collectProjectHeaders(host, fullPath, path, headers);
+    }
+  }
+};
+
 /** @param {string} path */
 const normalizeProjectSourcePath = (path) => {
   const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+/g, '/');
@@ -443,7 +467,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
   onProgress?.({ stage: 'resolve', message: 'Resolving project and board configuration…', percent: 10 });
   // Phase 1: Resolve project manifest
   let board = boardName;
-  /** @type {{board?:string,framework?:string,libraries?:import('../../registry/src/library-catalog.js').LibraryRequest[],build?:{sources?:string[],sourceDir?:string,flags?:string[],defines?:string[],formats?:string[]},sources?:string[],sourceDir?:string}} */
+  /** @type {{board?:string,framework?:string,libraries?:import('../../registry/src/library-catalog.js').LibraryRequest[],build?:{sources?:string[],sourceDir?:string,includeDirs?:string[],flags?:string[],defines?:string[],formats?:string[]},sources?:string[],sourceDir?:string}} */
   let projectManifest = {};
   let manifestValue;
   try { manifestValue = await host.readFile(`${project}/wicro.json`, { encoding: 'utf8' }); }
@@ -550,7 +574,8 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
   }
   const libraries = await loadProjectLibraries(host, project, projectManifest, boardDescriptor, frameworkLibraries, Object.values(sourceFiles));
   const { generatedCpp, sourceMap } = prepared;
-  const units = [...prepared.units.map((unit) => ({ ...unit, includeDirs: /** @type {string[]} */ ([]), compilerFlags: /** @type {string[]} */ ([]) })), ...libraries.units];
+  const units = [...prepared.units.map((unit) => ({ ...unit, includeDirs: /** @type {string[]} */ ([]), compilerFlags: /** @type {string[]} */ ([]) })), ...libraries.units]
+    .map((unit) => unit.language === 'assembly' && unit.path.endsWith('.S') ? { ...unit, compilerFlags: [...unit.compilerFlags, '-x', 'assembler-with-cpp'] } : unit);
   if (units.length === 0) throw new Error(`No compilable sources found for project '${project}'`);
 
   // Phase 5: Resolve platform compile configuration
@@ -567,8 +592,13 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
 
   validateLibraryCompileConfiguration(libraries, boardDescriptor.framework, compileConfig.defines);
   compileConfig.defines = [...new Set([...compileConfig.defines, ...libraries.globalDefines])];
-  compileConfig.includeDirs = [...new Set([...compileConfig.includeDirs, ...libraries.includeDirs])];
-  compileConfig.files = { ...(compileConfig.files ?? {}), ...libraries.files };
+  const projectIncludeDirs = projectManifest.build?.includeDirs ?? [];
+  if (!Array.isArray(projectIncludeDirs) || !projectIncludeDirs.every((directory) => typeof directory === 'string' && directory.length > 0)) throw new Error('build.includeDirs must be an array of nonempty project-relative paths');
+  compileConfig.includeDirs = [...new Set([...compileConfig.includeDirs, ...libraries.includeDirs, 'project', ...projectIncludeDirs.map((directory) => `project/${normalizeProjectSourcePath(directory)}`)])];
+  /** @type {Record<string,string>} */
+  const projectHeaders = {};
+  await collectProjectHeaders(host, project, '', projectHeaders);
+  compileConfig.files = { ...(compileConfig.files ?? {}), ...libraries.files, ...projectHeaders };
 
   /** @type {{path:string,object:Uint8Array,cache:string,diagnostics:string[]}[]} */
   const compiledObjects = [];
@@ -615,7 +645,7 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
       const compiled = await toolchain.compileSource(unit.source, build.target, build.targetOptions, {
         language: unit.language,
         includeDirs: [...compileConfig.includeDirs, ...unit.includeDirs],
-        compilerFlags: unit.language === 'c++' ? [...compileConfig.compilerFlags, ...unit.compilerFlags] : [...compileConfig.compilerFlags, ...unit.compilerFlags].filter((flag) => !flag.startsWith('-std=gnu++') && !flag.startsWith('-std=c++') && flag !== '-fno-rtti' && flag !== '-fno-exceptions'),
+        compilerFlags: [...(unit.path.startsWith('libraries/') ? [] : ['-iquote', `/tmp/project/${unit.path.split('/').slice(0, -1).join('/')}`]), ...(unit.language === 'c++' ? [...compileConfig.compilerFlags, ...unit.compilerFlags] : [...compileConfig.compilerFlags, ...unit.compilerFlags].filter((flag) => !flag.startsWith('-std=gnu++') && !flag.startsWith('-std=c++') && flag !== '-fno-rtti' && flag !== '-fno-exceptions'))],
         preopens: compileConfig.preopens,
         files: compileConfig.files,
         defines: compileConfig.defines,

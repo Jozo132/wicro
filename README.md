@@ -22,7 +22,6 @@ The npm package is `@jozo132/wicro`. Its command-line executable is `wicro`.
 - VS Code and Monaco language operations and generated `compile_commands.json` data
 - Worker protocol support for browser/Node language isolation
 - Genuine STM32duino Arduino firmware for F103C8/F401RC across Web, Node/CLI and VS Code, with on-demand SDK composition; [scope and setup](docs/stm32-arduino.md)
-- FreeRTOS V11.2.0 Cortex-M4F builds for STM32F401RC, with WASM Node/browser output parity and a hardware-verified scheduler stress workload; [setup](docs/freertos.md)
 - RISC-V WebAssembly compiler execution for ELF32 object generation
 - ESP32-C3 SuperMini hardware discovery through USB-Serial/JTAG
 - Native ESP-IDF v6.1.1 reference blink build and serial heartbeat observation on hardware

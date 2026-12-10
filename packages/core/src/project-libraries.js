@@ -48,7 +48,14 @@ export const createLibraryCompilePlan = (installed) => {
     const metadata = inspectLibrary(entry.files, entry.release);
     globalDefines.push(...metadata.globalDefines);
     if (metadata.recipe) recipes.push(metadata.recipe);
-    for (const [name, bytes] of Object.entries(entry.files)) files[`${prefix}/${name}`] = bytes;
+    for (const [name, bytes] of Object.entries(entry.files)) {
+      if (entry.release.id === 'archive/VovkPLCRuntime' && entry.release.sha256 === '8a76dd3c169cc1065099c98831e2bd64e8c45d4b15002c6c4d19f8137e96066e' && name === 'src/tools/runtime-program.h') {
+        const source = new TextDecoder().decode(bytes);
+        const condition = 'defined(ESP8266) || defined(ESP32) || defined(AIR105)';
+        if (source.split(condition).length !== 6) throw new Error('Unexpected VovkPLCRuntime EEPROM implementation');
+        files[`${prefix}/${name}`] = new TextEncoder().encode(source.replaceAll(condition, `${condition} || defined(ARDUINO_ARCH_RP2040)`));
+      } else files[`${prefix}/${name}`] = bytes;
+    }
     includeDirs.push(...metadata.includeRoots.map((root) => `${prefix}${root ? `/${root}` : ''}`));
     for (const path of metadata.sourceFiles) {
       let source = new TextDecoder().decode(entry.files[path]);

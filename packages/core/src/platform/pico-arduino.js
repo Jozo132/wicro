@@ -26,7 +26,8 @@ export const picoArduinoPlatformAdapter = Object.freeze({
     const multilib = chip.endsWith('riscv') ? 'rv32imac/ilp32' : chip === 'rp2040' ? 'thumb' : 'thumb/autofp/v7/fpu';
     const includeDirs = ['compat', '/sdk/clang/include', `/sdk/${core}`, `/sdk/${framework}/variants/${recipe.variant}`, '/sdk/sysroot/include/c++/16.1.0', `/sdk/sysroot/include/c++/16.1.0/${chip.endsWith('riscv') ? 'riscv32-unknown-elf' : 'arm-none-eabi'}/${multilib}`, '/sdk/sysroot/include', '/sdk/gcc/include', `/sdk/${framework}/include`, ...words(includeText).map((line) => '/sdk/' + framework + line.replace('-iwithprefixbefore', ''))];
     const defines = [...words(await text(host, root, `${framework}/lib/platform_def.txt`)), ...words(await text(host, root, `${framework}/lib/${chip}/platform_def.txt`))].map((line) => line.replace(/^-D/, ''));
-    const build = /** @type {{sources?:string[],flags?:string[],defines?:string[]}} */ (projectManifest.build ?? {});
+    const build = /** @type {{sources?:string[],flags?:string[],defines?:string[],picoFrameworkLibraryAllowlist?:string[]}} */ (projectManifest.build ?? {});
+    if (build.picoFrameworkLibraryAllowlist !== undefined && (!Array.isArray(build.picoFrameworkLibraryAllowlist) || build.picoFrameworkLibraryAllowlist.some((name) => typeof name !== 'string' || !name))) throw new Error('build.picoFrameworkLibraryAllowlist must be an array of nonempty library names');
     let scan = '';
     for (const path of build.sources ?? ['main.ino']) scan += await text(host, project, path);
     const librarySources = Object.entries(libraryFiles ?? {}).filter(([path]) => /\.(c|cpp|h|hpp)$/.test(path) && !/\/(examples|tests?|extras)\//i.test(path));
@@ -37,12 +38,14 @@ export const picoArduinoPlatformAdapter = Object.freeze({
       let added = false;
       for (const match of scan.matchAll(/^\s*#\s*include\s*[<"]([^">]+)[">]/gm)) {
         if (librarySources.some(([path]) => path.endsWith('/' + match[1]))) continue;
-        const candidate = inventory.find((path) => path.startsWith('framework/libraries/') && path.endsWith('/' + match[1]) && (path.includes('/src/') || path.split('/').length === 4));
+        const candidate = inventory.find((path) => path.startsWith('framework/libraries/') && !/\/(examples|tests?|extras)\//i.test(path) && path.endsWith('/' + match[1]) && (path.includes('/src/') || path.split('/').length === 4));
         const library = candidate?.split('/')[2];
-        if (!library || selected.has(library)) continue;
+        if (!library || selected.has(library) || (build.picoFrameworkLibraryAllowlist && !build.picoFrameworkLibraryAllowlist.includes(library))) continue;
         selected.add(library); added = true;
         includeDirs.push(`/sdk/framework/libraries/${library}/src`, `/sdk/framework/libraries/${library}`);
-        for (const path of inventory.filter((path) => path.startsWith(`framework/libraries/${library}/`) && !/\/(examples|tests?)\//.test(path))) {
+        const prefix = `framework/libraries/${library}/`;
+        const modern = inventory.some((path) => path.startsWith(`${prefix}src/`));
+        for (const path of inventory.filter((path) => path.startsWith(prefix) && (modern ? path.startsWith(`${prefix}src/`) : !path.slice(prefix.length).includes('/') || path.startsWith(`${prefix}utility/`)))) {
           if (/\.(c|cpp|S)$/.test(path)) paths.push(path);
           if (/\.(c|cpp|h|hpp)$/.test(path)) {
             let source = await text(host, root, path);

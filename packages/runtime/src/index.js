@@ -300,6 +300,7 @@ export class LlvmWasmToolchain {
         includeDirs: options.includeDirs ?? [],
         compilerFlags: options.compilerFlags ?? [],
         defines: options.defines ?? [],
+        preopens: options.preopens ?? {},
         compilerHash: options.cacheDirectory ? await this.getCompilerDigest() : options.compilerHash ?? '',
         requestedCompilerHash: options.compilerHash ?? '',
         compilerVersion: options.compilerVersion ?? '202611141634-v6.0.3',

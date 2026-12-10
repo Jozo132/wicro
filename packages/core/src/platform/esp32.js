@@ -243,7 +243,7 @@ export const esp32C3PlatformAdapter = Object.freeze({
   id: 'espressif-esp32c3',
   family: 'esp32',
   architectures: Object.freeze(['riscv32']),
-  frameworks: Object.freeze(['arduino', 'esp-idf']),
+  frameworks: Object.freeze(['arduino']),
   defaultFirmwareFormat: 'esp32-c3-bin',
   programmerId: 'esp32-c3-usb-jtag',
 

@@ -48,14 +48,20 @@ export const esp8266ArduinoPlatformAdapter = Object.freeze({
       for(const path of inventory.filter((path)=>path.startsWith(`framework/libraries/${library}/`)&&!/\/(examples|tests?)\//.test(path))){if(/\.(c|cpp|S)$/.test(path))paths.push(path);if(/\.(h|hpp|c|cpp)$/.test(path))scan+='\n'+await text(host,root,path);}
     }if(!added)break;}
     /** @type {Array<{name:string,source:string,language:'c'|'c++'|'assembly',includeDirs:string[],compilerFlags:string[]}>} */const extraUnits=[];
-    for(const path of [...new Set(paths)].sort())extraUnits.push({name:path.replace(/\W/g,'_')+'.o',source:(await text(host,root,path)).replace(/, nothrow(?=\)\))/g,''),language:path.endsWith('.S')?'assembly':path.endsWith('.cpp')?'c++':'c',includeDirs:['/sdk/'+path.split('/').slice(0,-1).join('/')],compilerFlags:path.endsWith('.S')?['-x','assembler-with-cpp']:[]});
+    for(const path of [...new Set(paths)].sort()){
+      let source=(await text(host,root,path)).replace(/, nothrow(?=\)\))/g,'');
+      if(path===`${core}/gdb_hooks.cpp`)source=source.replace('static bool IRAM_ATTR __gdb_no_op()', 'bool IRAM_ATTR __gdb_no_op()');
+      if(path===`${core}/core_esp8266_postmortem.cpp`)source=source.replace('static void postmortem_report(uint32_t sp_dump)', 'extern "C" __attribute__((used)) void postmortem_report(uint32_t sp_dump)');
+      extraUnits.push({name:path.replace(/\W/g,'_')+'.o',source,language:path.endsWith('.S')?'assembly':path.endsWith('.cpp')?'c++':'c',includeDirs:['/sdk/'+path.split('/').slice(0,-1).join('/')],compilerFlags:path.endsWith('.S')?['-x','assembler-with-cpp']:[]});
+    }
     return {compilerFlags:['-std=gnu++17','-Os','-fintegrated-as','-mlongcalls','-fno-rtti','-fno-exceptions','-fno-builtin','-ffunction-sections','-fdata-sections','-falign-functions=4','-Wno-unknown-attributes','-Wno-ignored-attributes',...(build.flags??[])],defines:['__ets__','ICACHE_FLASH','_GNU_SOURCE','ESP8266','ARDUINO=10819','ARDUINO_ARCH_ESP8266',`ARDUINO_BOARD="${board.id}"`,`F_CPU=${board.clockHz}L`,'NONOSDK22x_190703=1','LWIP_OPEN_SRC','TCP_MSS=1460','LWIP_FEATURES=1','LWIP_IPV6=0','VTABLES_IN_FLASH','MMU_IRAM_SIZE=0x8000','MMU_ICACHE_SIZE=0x8000',...(build.defines??[])],includeDirs,extraUnits,preopens:{'/sdk':root}};
   },
   async prepareLinkPlan({host,compiledObjects}) {
     const root=host.sdkCacheDirectory;if(!root)throw new Error('ESP8266 Arduino SDK missing');
-    const common=prepareEsp8266ArduinoScript(await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.h'),await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.vtables.h'));
-    const flash=(await text(host,root,'framework/tools/sdk/ld/eagle.flash.4m1m.ld')).replace('local.eagle.app.v6.common.ld','common.ld');
+    const rom=await text(host,root,'framework/tools/sdk/ld/eagle.rom.addr.v6.ld');
+    const common=prepareEsp8266ArduinoScript(await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.h'),await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.vtables.h')).replace('INCLUDE "rom.ld"',rom);
+    const flash=(await text(host,root,'framework/tools/sdk/ld/eagle.flash.4m1m.ld')).replace('INCLUDE "local.eagle.app.v6.common.ld"',common);
     const eboot=await host.readFile(`${root}/framework/bootloaders/eboot/eboot.elf`,{encoding:'binary'});if(!(eboot instanceof Uint8Array))throw new Error('Genuine ESP8266 eboot ELF required');
-    return {objects:compiledObjects,preopens:{'/sdk':root},libraryPaths:['/sdk/framework/tools/sdk/lib/NONOSDK22x_190703','/sdk/framework/tools/sdk/lib','/sdk/lib'],libraries:['hal','phy','pp','net80211','lwip2-1460-feat','wpa','crypto','main','wps','bearssl','espnow','smartconfig','airkiss','wpa2','stdc++','m','c','gcc'],linkerScripts:{'flash.ld':flash,'common.ld':common,'rom.ld':await text(host,root,'framework/tools/sdk/ld/eagle.rom.addr.v6.ld')},entry:'app_entry',undefinedSymbols:['app_entry'],extraLinkerArgs:['--wrap=system_restart_local','--wrap=spi_flash_read'],firmwareFormat:'esp8266-arduino',imageOptions:{eboot}};
+    return {objects:compiledObjects,preopens:{'/sdk':root},libraryPaths:['/sdk/framework/tools/sdk/lib/NONOSDK22x_190703','/sdk/framework/tools/sdk/lib','/sdk/lib'],libraries:['hal','phy','pp','net80211','lwip2-1460-feat','wpa','crypto','main','wps','bearssl','espnow','smartconfig','airkiss','wpa2','stdc++','m','c','gcc'],linkerScripts:{'flash.ld':flash},entry:'app_entry',undefinedSymbols:['app_entry'],extraLinkerArgs:['--wrap=system_restart_local','--wrap=spi_flash_read'],firmwareFormat:'esp8266-arduino',imageOptions:{eboot}};
   }
 });

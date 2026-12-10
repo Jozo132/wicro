@@ -55,6 +55,46 @@ test('Node and browser WASM compilers honor imported PlatformIO macros', async (
   }
 });
 
+test('Node and browser WASM builds resolve project-local headers and invalidate cached objects', async () => {
+  const entries = /** @type {[string, string|Uint8Array][]} */ ([
+    ['registry/stm32f103cb/package.json', await readFile('registry/stm32f103cb/package.json', 'utf8')],
+    ['project/wicro.json', JSON.stringify({ board: 'stm32f103cb', framework: 'bare-metal', build: { sources: ['src/main.c', 'src/asm.S'], includeDirs: ['config'] } })],
+    ['project/src/main.c', '#include "nested/config.h"\n#include <global.h>\n#include <shared.h>\nint asm_value(void);\nint main(void) { return LOCAL_VALUE + GLOBAL_VALUE + SHARED_VALUE + asm_value(); }'],
+    ['project/src/asm.S', '#include "asm-config.h"\n#if ASM_VALUE != 7\n#error Missing assembly preprocessor definitions\n#endif\n.syntax unified\n.thumb\n.global asm_value\n.thumb_func\nasm_value:\n movs r0, #ASM_VALUE\n bx lr\n'],
+    ['project/src/asm-config.h', '#define ASM_VALUE 7'],
+    ['project/src/nested/config.h', '#include "../value.h"\n#define LOCAL_VALUE PROJECT_VALUE'],
+    ['project/src/value.h', '#define PROJECT_VALUE 42'],
+    ['project/global.h', '#define GLOBAL_VALUE 1'],
+    ['project/config/shared.h', '#define SHARED_VALUE 2'],
+    ['project/startup.c', await readFile('examples/stm32f103cb/bare-metal-blink/startup.c', 'utf8')],
+    ['project/stm32f103cb.ld', await readFile('examples/stm32f103cb/bare-metal-blink/stm32f103cb.ld', 'utf8')]
+  ]);
+  const module = await WebAssembly.compile(Uint8Array.from(await readFile(llvmPath)).buffer);
+  for (const toolchain of [new LlvmWasmToolchain({ llvmPath }), new BrowserLlvmWasmToolchain({ loadModule: async () => module })]) {
+    const store = new Map(entries);
+    const engine = createWicroEngine({ host: createMemoryHost(store), toolchain });
+    const first = await engine.execute({ command: 'build', project: 'project' });
+    assert.equal(first.ok, true, JSON.stringify(first.diagnostics));
+    const originalObject = new Uint8Array(/** @type {Uint8Array} */ (store.get('project/.wicro/build/main.o')));
+    store.set('project/src/value.h', '#define PROJECT_VALUE 99');
+    const second = await engine.execute({ command: 'build', project: 'project' });
+    assert.equal(second.ok, true, JSON.stringify(second.diagnostics));
+    assert.notDeepEqual(store.get('project/.wicro/build/main.o'), originalObject);
+  }
+});
+
+test('project headers do not prevent relative SDK header includes', async () => {
+  const module = await WebAssembly.compile(Uint8Array.from(await readFile(llvmPath)).buffer);
+  for (const toolchain of [new LlvmWasmToolchain({ llvmPath }), new BrowserLlvmWasmToolchain({ loadModule: async () => module })]) {
+    const result = await toolchain.compileSource('#include "local.h"\n#include <vendor.h>\nint value = VENDOR_VALUE + LOCAL_VALUE;', 'armv7-m', {}, {
+      includeDirs: ['sdk/framework/core', 'project'],
+      compilerFlags: ['-iquote', '/tmp/project'],
+      files: { 'project/local.h': '#define LOCAL_VALUE 1', 'sdk/framework/core/vendor.h': '#include <../../vendor-config.h>', 'sdk/vendor-config.h': '#define VENDOR_VALUE 42' }
+    });
+    assert.ok(result.object.length > 0);
+  }
+});
+
 test('public Node build API compiles with WASM and honors PlatformIO macros', async () => {
   const project = await mkdtemp(join(tmpdir(), 'wicro-node-api-'));
   try {
@@ -242,6 +282,18 @@ test('build rejects an unregistered framework instead of silently selecting anot
   const result = await engine.execute({ command: 'build', project: 'project' });
   assert.equal(result.ok, false);
   assert.match(result.diagnostics?.[0]?.message ?? '', /No registered framework adapter for 'unknown-rtos'/);
+});
+
+test('ESP32-C3 rejects ESP-IDF until a real ESP-IDF recipe is available', async () => {
+  const store = new Map(/** @type {[string, string|Uint8Array][]} */ ([
+    ['registry/esp32-c3-supermini/package.json', await readFile('registry/esp32-c3-supermini/package.json', 'utf8')],
+    ['project/wicro.json', JSON.stringify({ board: 'esp32-c3-supermini', framework: 'esp-idf' })],
+    ['project/main.c', 'void app_main(void) {}']
+  ]));
+  const engine = createWicroEngine({ host: createMemoryHost(store), toolchain: new LlvmWasmToolchain({ llvmPath }) });
+  const result = await engine.execute({ command: 'build', project: 'project' });
+  assert.equal(result.ok, false);
+  assert.match(result.diagnostics?.[0]?.message ?? '', /Framework 'esp-idf' is unavailable/);
 });
 
 test('FreeRTOS dynamic allocation links with the ARM runtime', { skip: process.env.WICRO_FREERTOS_BUILD !== '1' }, async () => {

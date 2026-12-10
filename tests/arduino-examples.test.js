@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -28,9 +28,10 @@ for (const example of ['blink', 'blink-without-delay', 'button', 'analog-read-se
 for (const [board, examples] of [
   ['esp32-c3-supermini', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature', 'vovk-plc-runtime']],
   ['arduino-nano', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature']],
-  ['stm32f103c8', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature']],
+  ['stm32f103c8', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature', 'vovk-plc-runtime']],
   ['stm32f401rc', ['vovk-plc-runtime']],
-  ['raspberry-pi-pico-2', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature']],
+  ['rp2040', ['vovk-plc-runtime']],
+  ['raspberry-pi-pico-2', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature', 'vovk-plc-runtime']],
   ['rp2350-riscv', ['ssd1306-display', 'ethernet-w5500', 'dht-temperature']]
 ]) {
   for (const example of examples) {
@@ -48,6 +49,11 @@ for (const [board, examples] of [
         assert.equal(result.kind, 'firmware', `${example} / ${board}`);
         assert.ok(result.binBytes > 0, `${example} / ${board}`);
         assert.ok(result.libraries.length > 0, `${example} / ${board}`);
+        if (example === 'vovk-plc-runtime' && (board === 'rp2040' || board === 'raspberry-pi-pico-2')) {
+          const elf = await readFile(result.elf);
+          assert.ok(elf.includes(Buffer.from('_ZN11EEPROMClass5beginEj')), 'Pico EEPROM initialization must be linked');
+          assert.ok(elf.includes(Buffer.from('_ZN11EEPROMClass6commitEv')), 'Pico EEPROM commit must be linked');
+        }
         if (board === 'arduino-nano' && example === 'ssd1306-display') assert.ok(result.memory.totalRamBytes < 1024, 'OLED font and splash data must be placed in AVR flash');
       } finally { await rm(directory, { recursive: true, force: true }); }
     });

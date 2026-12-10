@@ -17,6 +17,10 @@ Resolve project (wicro.json)
 
 The shared engine in `packages/core/src/index.js` contains **no board- or vendor-specific hardcoding**.
 
+Project headers are staged for both Node and browser compilers, preserving their project-relative paths. Source files search their own directory for quoted includes, and search the project root and `build.includeDirs` after SDK include directories. These project-wide directories are also available to library and framework compilation. Header changes invalidate cached objects. Paths outside the project are not supported. Uppercase `.S` assembly sources are preprocessed; lowercase `.s` sources are assembled directly.
+
+Framework adapters alone do not provide a complete SDK recipe. In particular, the ESP32-C3 Arduino recipe does not build ESP-IDF projects; selecting ESP-IDF for that board is rejected until an ESP-IDF-specific recipe is available.
+
 ## Module Structure
 
 - `packages/core/src/platform/registry.js` — `WicroPlatformRegistry` and canonical JSDoc interfaces (`ArchitectureDescriptor`, `PlatformAdapter`, `BoardDescriptor`, `FrameworkAdapter`, `FirmwareFormatHandler`, `ProgrammerDescriptor`).
