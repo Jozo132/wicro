@@ -31,9 +31,10 @@ const sections = (elf) => {
 const romImage = (elf,names,flashSizeCode=4) => {
   flashProfile(flashSizeCode);
   const parsed=sections(elf), segments=names.map((name)=>parsed.sections.get(name)??{address:0,data:new Uint8Array()});
-  const length=8+segments.reduce((sum,segment)=>sum+8+segment.data.length,0), bytes=new Uint8Array(Math.floor(length/16)*16+16),v=new DataView(bytes.buffer);
+  const paddedSize=(segment)=>(segment.data.length+3)&~3;
+  const length=8+segments.reduce((sum,segment)=>sum+8+paddedSize(segment),0), bytes=new Uint8Array(Math.floor(length/16)*16+16),v=new DataView(bytes.buffer);
   bytes.set([0xe9,segments.length,2,flashSizeCode<<4]);v.setUint32(4,parsed.entry,true);let offset=8,checksum=0xef;
-  for(const segment of segments){v.setUint32(offset,segment.address,true);v.setUint32(offset+4,segment.data.length,true);bytes.set(segment.data,offset+8);offset+=8+segment.data.length;for(const byte of segment.data)checksum^=byte;}
+  for(const segment of segments){const size=paddedSize(segment);v.setUint32(offset,segment.address,true);v.setUint32(offset+4,size,true);bytes.set(segment.data,offset+8);offset+=8+size;for(const byte of segment.data)checksum^=byte;}
   bytes[bytes.length-1]=checksum;return bytes;
 };
 /** Genuine Arduino ESP8266 eboot + application image at flash offsets 0 and 0x1000.

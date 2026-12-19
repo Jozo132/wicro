@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWicroEngine, ESP32_C3_ARDUINO_RECIPE, prepareEsp32C3LinkerScripts } from '../src/index.js';
-import { prepareEsp8266ArduinoScript } from '../src/platform/esp8266-arduino.js';
+import { normalizeXtensaRelocations, prepareEsp8266ArduinoScript } from '../src/platform/esp8266-arduino.js';
 import { prepareEsp32C3NestedExceptionHeader } from '../src/platform/esp32.js';
 
 const files = new Map([
@@ -54,10 +54,52 @@ test('core engine preprocesses .ino as C++ and writes generated source', async (
   assert.ok(files.has('project/.wicro/build/blink.o'));
 });
 
-test('ESP8266 Arduino linker places suffixed rodata in IROM', () => {
-  const script = prepareEsp8266ArduinoScript('    *(.ver_number)\n', '');
-  assert.ok(script.includes('*(.rodata .rodata.*)'));
-  assert.ok(script.indexOf('*(.rodata .rodata.*)') < script.indexOf('*(.ver_number)'));
+test('ESP8266 Arduino linker separates non-contiguous PHDRs, keeps umm_malloc in IRAM, and includes .init_array', () => {
+  const template = 'PHDRS {\n  irom0_0_phdr PT_LOAD;\n}\n    *.cpp.o(EXCLUDE_FILE (umm_malloc.cpp.o) .literal* EXCLUDE_FILE (umm_malloc.cpp.o) .text*)\n    KEEP (*(.ctors))\n    _etext = .;\n  } >iram1_0_seg :iram1_0_phdr\n    _rodata_end = ABSOLUTE(.);\n  } >dram0_0_seg :dram0_0_phdr\n    _lit4_end = ABSOLUTE(.);\n  } >iram1_0_seg :iram1_0_phdr\n';
+  const script = prepareEsp8266ArduinoScript(template, '');
+  assert.ok(script.includes('iram1_1_phdr PT_LOAD;'));
+  assert.ok(script.includes('dram0_1_phdr PT_LOAD;'));
+  assert.ok(script.includes('iram1_2_phdr PT_LOAD;'));
+  assert.ok(script.includes('EXCLUDE_FILE (*umm_malloc*.cpp.o)'));
+  assert.ok(script.includes('} >iram1_0_seg :iram1_1_phdr'));
+  assert.ok(script.includes('} >dram0_0_seg :dram0_1_phdr'));
+  assert.ok(script.includes('} >iram1_0_seg :iram1_2_phdr'));
+  assert.ok(script.includes('KEEP (*(.init_array))'));
+});
+
+test('normalizeXtensaRelocations folds GNU R_XTENSA_32 in-place addends into Elf32_Rela.r_addend', () => {
+  // Minimal 32-bit LE EM_XTENSA ELF with 3 sections: NULL, .text (PROGBITS), .rela.text (RELA)
+  const elf = new Uint8Array(52 + 4 + 12 + 3 * 40);
+  const v = new DataView(elf.buffer);
+  elf.set([0x7f, 0x45, 0x4c, 0x46, 1, 1, 1]);
+  v.setUint16(18, 94, true); // EM_XTENSA
+  const shoff = 52 + 4 + 12;
+  v.setUint32(32, shoff, true);
+  v.setUint16(46, 40, true);
+  v.setUint16(48, 3, true);
+  // .text at offset 52, size 4: in-place addend 0x98
+  v.setUint32(52, 0x98, true);
+  // .rela.text at offset 56, size 12: r_offset=0, r_info=(1<<8)|1 (R_XTENSA_32), r_addend=0
+  v.setUint32(56, 0, true);
+  v.setUint32(60, 0x101, true);
+  v.setInt32(64, 0, true);
+  // Section 1 (.text): SHT_PROGBITS=1, offset=52, size=4
+  v.setUint32(shoff + 40 + 4, 1, true);
+  v.setUint32(shoff + 40 + 16, 52, true);
+  v.setUint32(shoff + 40 + 20, 4, true);
+  // Section 2 (.rela.text): SHT_RELA=4, offset=56, size=12, sh_info=1, sh_entsize=12
+  v.setUint32(shoff + 80 + 4, 4, true);
+  v.setUint32(shoff + 80 + 16, 56, true);
+  v.setUint32(shoff + 80 + 20, 12, true);
+  v.setUint32(shoff + 80 + 28, 1, true);
+  v.setUint32(shoff + 80 + 36, 12, true);
+
+  const normalized = normalizeXtensaRelocations(elf);
+  const nv = new DataView(normalized.buffer, normalized.byteOffset, normalized.byteLength);
+  assert.equal(nv.getUint32(52, true), 0);
+  assert.equal(nv.getInt32(64, true), 0x98);
+  // Original buffer remains untouched
+  assert.equal(v.getUint32(52, true), 0x98);
 });
 
 test('core engine compiles every C and C++ project source', async () => {
