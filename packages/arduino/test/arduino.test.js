@@ -35,6 +35,26 @@ test('detects setup, loop and custom function declarations', () => {
   assert.ok(result.prototypes.some((prototype) => prototype.includes('add')));
 });
 
+test('ignores templates, explicit prototypes, and code inside raw string literals', () => {
+  const result = preprocessIno({
+    'main.ino': [
+      'struct Config { bool enabled; };',
+      'template<class T> static T identity(T value) { return value; }',
+      'static bool ready(const Config &config);',
+      'static bool ready(const Config &config) { return config.enabled; }',
+      'const char PAGE[] PROGMEM = R"HTML(',
+      'async function request(path) {}',
+      'function msg(text,error=false);',
+      '// this is still raw string content',
+      ')HTML";',
+      'void setup() { (void)identity(1); }',
+      'void loop() {}'
+    ].join('\n')
+  });
+
+  assert.ok(!result.prototypes.some((prototype) => /identity|ready|request|msg/.test(prototype)));
+});
+
 test('parses boards.txt menu options and platform metadata', () => {
   const boards = parseBoardsTxt(`uno.name=Arduino Uno\nuno.build.mcu=atmega328p\nuno.menu.cpu.atmega328=ATmega328P\nuno.menu.cpu.atmega328.build.mcu=atmega328p\nuno.upload.protocol=arduino\n`);
   assert.equal(boards.uno.name, 'Arduino Uno');

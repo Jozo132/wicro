@@ -1,7 +1,90 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { elfToBin, extractArchiveMember } from '../src/elf-utils.js';
+import { elfToEsp8266ArduinoBin, elfToEsp8266ArduinoOtaBin, validateEsp8266ArduinoImage, validateEsp8266ArduinoOtaImage } from '../src/esp8266-arduino-image.js';
 import { validateRp2350Image } from '../src/rp2350-image.js';
+
+const makeXtensaElf = () => {
+  const encoder = new TextEncoder();
+  const names = ['', '.shstrtab', '.text', '.rodata', '.irom0.text', '.text1', '.data'];
+  const stringTable = encoder.encode(`${names.join('\0')}\0`);
+  const nameOffsets = new Map();
+  let nameOffset = 0;
+  for (const name of names) {
+    nameOffsets.set(name, nameOffset);
+    nameOffset += encoder.encode(name).length + 1;
+  }
+  const sections = [
+    { name: '.text', address: 0x40100000, data: Uint8Array.of(1, 2, 3) },
+    { name: '.rodata', address: 0x3ffe8000, data: Uint8Array.of(4, 5) },
+    { name: '.irom0.text', address: 0x40201010, data: Uint8Array.of(6, 7, 8, 9) },
+    { name: '.text1', address: 0x40100010, data: Uint8Array.of(10, 11) },
+    { name: '.data', address: 0x3ffe8010, data: Uint8Array.of(12, 13) }
+  ];
+  const sectionTableOffset = 52;
+  const stringTableOffset = sectionTableOffset + names.length * 40;
+  let dataOffset = stringTableOffset + stringTable.length;
+  const offsets = sections.map((section) => {
+    const offset = dataOffset;
+    dataOffset += section.data.length;
+    return offset;
+  });
+  const elf = new Uint8Array(dataOffset);
+  const view = new DataView(elf.buffer);
+  view.setUint32(0, 0x464c457f, true);
+  elf[4] = 1; elf[5] = 1;
+  view.setUint16(18, 94, true);
+  view.setUint32(24, 0x40100000, true);
+  view.setUint32(32, sectionTableOffset, true);
+  view.setUint16(46, 40, true);
+  view.setUint16(48, names.length, true);
+  view.setUint16(50, 1, true);
+  elf.set(stringTable, stringTableOffset);
+  const stringHeader = sectionTableOffset + 40;
+  view.setUint32(stringHeader, nameOffsets.get('.shstrtab') ?? 0, true);
+  view.setUint32(stringHeader + 4, 3, true);
+  view.setUint32(stringHeader + 16, stringTableOffset, true);
+  view.setUint32(stringHeader + 20, stringTable.length, true);
+  sections.forEach((section, index) => {
+    const header = sectionTableOffset + (index + 2) * 40;
+    view.setUint32(header, nameOffsets.get(section.name) ?? 0, true);
+    view.setUint32(header + 4, 1, true);
+    view.setUint32(header + 12, section.address, true);
+    view.setUint32(header + 16, offsets[index] ?? 0, true);
+    view.setUint32(header + 20, section.data.length, true);
+    elf.set(section.data, offsets[index] ?? 0);
+  });
+  return elf;
+};
+
+test('ESP8266 Arduino OTA output is a valid app-only ROM image', () => {
+  const image = elfToEsp8266ArduinoOtaBin(makeXtensaElf());
+  assert.equal(image[0], 0xe9);
+  assert.equal(image[1], 5);
+  assert.equal(validateEsp8266ArduinoOtaImage(image).valid, true);
+  const oneMegabyte = elfToEsp8266ArduinoOtaBin(makeXtensaElf(), { flashSizeCode: 2 });
+  assert.equal(oneMegabyte[3], 0x20);
+  assert.equal(validateEsp8266ArduinoOtaImage(oneMegabyte).flashSizeBytes, 1048576);
+
+  const corrupt = image.slice();
+  corrupt[corrupt.length - 1] = (corrupt[corrupt.length - 1] ?? 0) ^ 1;
+  assert.throws(() => validateEsp8266ArduinoOtaImage(corrupt), /checksum/);
+});
+
+test('ESP8266 Arduino combined image preserves both ROM checksums', () => {
+  const image = elfToEsp8266ArduinoBin(makeXtensaElf(), makeXtensaElf());
+  assert.equal(image[0], 0xe9);
+  assert.equal(image[4096], 0xe9);
+  assert.equal(validateEsp8266ArduinoImage(image).valid, true);
+  const oneMegabyte = elfToEsp8266ArduinoBin(makeXtensaElf(), makeXtensaElf(), { flashSizeCode: 2 });
+  assert.equal(oneMegabyte[3], 0x20);
+  assert.equal(oneMegabyte[4099], 0x20);
+  assert.equal(validateEsp8266ArduinoImage(oneMegabyte).flashSizeBytes, 1048576);
+
+  const corrupt = image.slice();
+  corrupt[corrupt.length - 1] = (corrupt[corrupt.length - 1] ?? 0) ^ 1;
+  assert.throws(() => validateEsp8266ArduinoImage(corrupt), /checksum/);
+});
 
 test('RP2350 Arduino OTA image validation checks architecture and both block links', () => {
   for (const riscv of [false, true]) {

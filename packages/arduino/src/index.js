@@ -51,6 +51,18 @@ export const stripCComments = (text) => {
       continue;
     }
 
+    if (!quote && (char === 'R' || char === 'u' || char === 'U' || char === 'L')) {
+      const rawString = text.slice(index).match(/^(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\(/);
+      if (rawString) {
+        const closing = `)${rawString[1] ?? ''}"`;
+        const closeAt = text.indexOf(closing, index + rawString[0].length);
+        const end = closeAt < 0 ? text.length : closeAt + closing.length;
+        output += text.slice(index, end);
+        index = end - 1;
+        continue;
+      }
+    }
+
     if (quote) {
       output += char;
       if (char === '\\') {
@@ -80,6 +92,39 @@ export const stripCComments = (text) => {
     }
   }
 
+  return output;
+};
+
+/** @param {string} text */
+const maskCppStringLiterals = (text) => {
+  let output = '';
+  for (let index = 0; index < text.length;) {
+    const char = text[index] ?? '';
+    if (char === 'R' || char === 'u' || char === 'U' || char === 'L') {
+      const rawString = text.slice(index).match(/^(?:u8|u|U|L)?R"([^ ()\\\t\r\n]{0,16})\(/);
+      if (rawString) {
+        const closing = `)${rawString[1] ?? ''}"`;
+        const closeAt = text.indexOf(closing, index + rawString[0].length);
+        const end = closeAt < 0 ? text.length : closeAt + closing.length;
+        output += text.slice(index, end).replace(/[^\r\n]/g, ' ');
+        index = end;
+        continue;
+      }
+    }
+    if (char !== '"' && char !== "'") {
+      output += char;
+      index++;
+      continue;
+    }
+    const start = index++;
+    while (index < text.length) {
+      const current = text[index] ?? '';
+      if (current === '\\') { index += 2; continue; }
+      index++;
+      if (current === char) break;
+    }
+    output += text.slice(start, index).replace(/[^\r\n]/g, ' ');
+  }
   return output;
 };
 
@@ -324,11 +369,13 @@ export const preprocessIno = (tabs, options = {}) => {
   const excludedNames = new Set(['setup', 'loop', 'if', 'for', 'while', 'switch', 'catch']);
 
   for (const [source, text] of entries) {
-    const cleaned = stripCComments(text);
+    const cleaned = maskCppStringLiterals(stripCComments(text));
+    const declaredNames = new Set([...cleaned.matchAll(/(?:^|[;\n{}])\s*(?:template\s*<[^;{}]+>\s*)?(?:static\s+)?[A-Za-z_]\w*(?:\s*[*&])?\s+([A-Za-z_]\w*)\s*\([^{};]*\)\s*(?:const\s*)?(?:noexcept(?:\([^{};]*\))?\s*)?;/gm)]
+      .map((match) => match[1] ?? ''));
     for (const match of cleaned.matchAll(/(?:^|[;\n{}])\s*(?!#)(?:(?:template\s*<[^;{}]+>\s*)?)([A-Za-z_]\w*(?:\s+[*&])?(?:[A-Za-z_<>,:\[\]\s*&]*))\s+([A-Za-z_]\w*)\s*\(([^{};]*)\)\s*(?:const\s*)?(?:noexcept(?:\([^{};]*\))?\s*)?(?:->\s*[^{};]+?)?\s*\{/gm)) {
       const declaration = `${match[1]?.trim() ?? ''} ${match[2]?.trim() ?? ''}(${match[3]?.trim() ?? ''})`.trim();
       const name = match[2]?.trim() ?? '';
-      if (!name || excludedNames.has(name) || discovered.has(declaration)) continue;
+      if (!name || /\btemplate\s*</.test(match[0]) || declaredNames.has(name) || excludedNames.has(name) || discovered.has(declaration)) continue;
       discovered.add(declaration);
       prototypes.push(normalizePrototype(declaration) + ';');
     }

@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { resolveSdkSourceOverride } from '../src/index.js';
 
 const cli = new URL('../bin/wicro.js', import.meta.url);
 
@@ -67,6 +69,25 @@ test('init followed by build reports unavailable WASM/SDK execution explicitly',
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('SDK source overrides resolve relative to the project and preserve environment precedence', () => {
+  assert.equal(
+    resolveSdkSourceOverride('/tmp/project', undefined, '../wicro/dist/sdk.zip'),
+    pathToFileURL('/tmp/wicro/dist/sdk.zip').href
+  );
+  assert.equal(
+    resolveSdkSourceOverride('/tmp/project', '/tmp/environment-sdk.zip', '../configured-sdk.zip'),
+    pathToFileURL('/tmp/environment-sdk.zip').href
+  );
+  assert.equal(
+    resolveSdkSourceOverride('/tmp/project', 'environment-sdk.zip', undefined),
+    pathToFileURL(resolve('environment-sdk.zip')).href
+  );
+  assert.equal(
+    resolveSdkSourceOverride('/tmp/project', undefined, 'https://example.test/sdk.zip'),
+    'https://example.test/sdk.zip'
+  );
 });
 
 test('import creates an Arduino-first project from a directory', async () => {
@@ -190,5 +211,20 @@ test('CDC-DFU upload requires the supported board, an explicit binary, and a val
     const invalid = run('upload', '--programmer=cdc-dfu', '--board=stm32f401rc', `--bin=${path}`, '--json');
     assert.equal(invalid.status, 1);
     assert.match(JSON.parse(invalid.stdout).error, /vector table/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('ESP8266 Arduino UART upload requires an explicit port and rejects invalid images before serial access', async () => {
+  const missingPort = run('upload', '--programmer=esp8266-arduino-uart', '--json');
+  assert.equal(missingPort.status, 1);
+  assert.match(JSON.parse(missingPort.stdout).error, /requires an explicit --port/);
+
+  const directory = await mkdtemp(join(tmpdir(), 'wicro-esp8266-arduino-upload-'));
+  try {
+    const path = join(directory, 'invalid.bin');
+    await writeFile(path, Uint8Array.of(1, 2, 3));
+    const invalid = run('upload', '--programmer=esp8266-arduino-uart', '--port=/dev/does-not-exist', `--bin=${path}`, '--json');
+    assert.equal(invalid.status, 1);
+    assert.match(JSON.parse(invalid.stdout).error, /Invalid ESP8266 Arduino eboot\/application image/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

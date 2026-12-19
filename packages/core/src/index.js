@@ -653,7 +653,9 @@ const buildProject = async (host, toolchain, platforms, project, boardName, requ
       });
       completedUnits++;
       compiledObjects.push({ path: unit.path, object: compiled.object, cache: compiled.cache, diagnostics: compiled.diagnostics });
-      const key = index === 0 ? 'main.o' : `user-${index}.o`;
+      const objectStem = index === 0 ? 'main' : `user-${index}`;
+      const objectExtension = unit.language === 'c++' ? 'cpp' : unit.language === 'assembly' ? 'S' : 'c';
+      const key = boardMetadata.platform === 'espressif-esp8266-arduino' ? `${objectStem}.${objectExtension}.o` : `${objectStem}.o`;
       linkObjects[key] = compiled.object;
     }
 

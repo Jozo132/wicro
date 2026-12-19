@@ -50,6 +50,8 @@
         "flags": { "type": "array", "items": { "type": "string" } },
         "defines": { "type": "array", "items": { "type": "string" } },
         "sources": { "type": "array", "items": { "type": "string" } },
+        "sdkSource": { "type": "string", "minLength": 1 },
+        "flashLayout": { "enum": ["1m64", "4m1m"] },
         "includeDirs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "stm32DriverSources": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "picoFrameworkLibraryAllowlist": { "type": "array", "items": { "type": "string", "minLength": 1 } }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWicroEngine, ESP32_C3_ARDUINO_RECIPE, prepareEsp32C3LinkerScripts } from '../src/index.js';
+import { prepareEsp8266ArduinoScript } from '../src/platform/esp8266-arduino.js';
 import { prepareEsp32C3NestedExceptionHeader } from '../src/platform/esp32.js';
 
 const files = new Map([
@@ -51,6 +52,12 @@ test('core engine preprocesses .ino as C++ and writes generated source', async (
   assert.equal(sourceMap[0].source, 'blink.ino');
   assert.equal(sourceMap[0].sourceLine, 1);
   assert.ok(files.has('project/.wicro/build/blink.o'));
+});
+
+test('ESP8266 Arduino linker places suffixed rodata in IROM', () => {
+  const script = prepareEsp8266ArduinoScript('    *(.ver_number)\n', '');
+  assert.ok(script.includes('*(.rodata .rodata.*)'));
+  assert.ok(script.indexOf('*(.rodata .rodata.*)') < script.indexOf('*(.ver_number)'));
 });
 
 test('core engine compiles every C and C++ project source', async () => {

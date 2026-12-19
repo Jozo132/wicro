@@ -1,12 +1,21 @@
 import { createRequire } from 'node:module';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const packageJson = require('../package.json');
 
 export const version = packageJson.version;
+
+/** @param {string} project @param {string|undefined} environmentSource @param {string|undefined} configuredSource */
+export const resolveSdkSourceOverride = (project, environmentSource, configuredSource) => {
+  const source = environmentSource || configuredSource;
+  if (!source) return undefined;
+  if (/^https?:\/\/|^file:\/\//.test(source)) return source;
+  return pathToFileURL(resolve(environmentSource ? process.cwd() : project, source)).href;
+};
 
 export const help = () => {
   return `Wicro ${version}\n\nUsage:\n  wicro <command> [options]\n\nCommands:\n  init [name]       Create a Wicro project\n  build             Build firmware with the shared WASM engine\n  rebuild           Rebuild firmware\n  clean             Remove Wicro build and cache directories\n  upload            Upload firmware with the selected board programmer\n  monitor           Monitor the ESP32-C3 serial console\n  install           Install packages and transitive dependencies\n  uninstall         Remove installed packages\n  update            Update packages and refresh the lockfile\n  board list        List available boards\n  device list       List detected ESP32-C3 devices\n  device probe      Query ESP32-C3 ROM or ST-Link SWD target identity\n  package list      List registry packages\n  doctor            Inspect the Node.js host environment\n  test              Run workspace tests\n\nOptions:\n  -h, --help        Show this help message\n  -V, --version     Show the version\n      --json        Emit machine-readable JSON\n`;
@@ -271,7 +280,7 @@ export const main = async (args = []) => {
       /** @type {string|undefined} */
       let installedPlatformSdkDir;
       try {
-        /** @type {{board?:string,framework?:string}} */
+        /** @type {{board?:string,framework?:string,build?:{sdkSource?:string}}} */
         let projectManifest = {};
         try {
           const manifestValue = await readFile(resolve(target, 'wicro.json'), 'utf8');
@@ -291,11 +300,9 @@ export const main = async (args = []) => {
               /** @type {Record<string,string>} */
               const localSources = {};
               const envOverride = process.env.WICRO_SDK_SOURCE;
-              if (envOverride && depName.endsWith('-sdk')) {
-                localSources[depName] = /^https?:\/\/|^file:\/\//.test(envOverride)
-                  ? envOverride
-                  : new URL(`file://${resolve(envOverride)}`).href;
-              }
+              const configuredSource = projectManifest.build?.sdkSource;
+              const sourceOverride = resolveSdkSourceOverride(target, envOverride, configuredSource);
+              if (sourceOverride && depName.endsWith('-sdk')) localSources[depName] = sourceOverride;
               const localCacheRoots = [
                 resolve(process.cwd(), 'dist/assets'),
                 resolve(new URL('../../../dist/assets', import.meta.url).pathname),
@@ -690,8 +697,13 @@ export const main = async (args = []) => {
       const { readFile } = await import('node:fs/promises');
       const uploadProject = flags.find((arg) => arg.startsWith('--project='))?.slice('--project='.length);
       let uploadBoard = flags.find((arg) => arg.startsWith('--board='))?.slice('--board='.length);
-      if (!uploadBoard && uploadProject) {
-        try { uploadBoard = JSON.parse(await readFile(resolve(uploadProject, 'wicro.json'), 'utf8')).board; }
+      let uploadFramework;
+      if (uploadProject) {
+        try {
+          const projectManifest = JSON.parse(await readFile(resolve(uploadProject, 'wicro.json'), 'utf8'));
+          uploadBoard ??= projectManifest.board;
+          uploadFramework = projectManifest.framework;
+        }
         catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
       }
       if (uploadBoard === 'stm32f103c8' || flags.includes('--programmer=stlink')) {
@@ -739,6 +751,16 @@ export const main = async (args = []) => {
         const expectedMac = flags.find((arg) => arg.startsWith('--mac='))?.slice('--mac='.length);
         const result = await new programmerModule.Esp32OriginalNodeProgrammer({ path, expectedMac, onLog: (/** @type {string} */ message) => { if (!json) console.error(message); } }).writeFlash(new Uint8Array(await readFile(resolve(binary))));
         emit({ command: 'upload', ...result }, json, `Uploaded and verified ${binary} on original ESP32 (${result.mac})`);
+        return 0;
+      }
+      if ((uploadBoard === 'esp8266' && uploadFramework === 'arduino') || flags.includes('--programmer=esp8266-arduino-uart')) {
+        const path = flags.find((arg) => arg.startsWith('--port='))?.slice('--port='.length);
+        if (!path) throw new Error('ESP8266 Arduino upload requires an explicit --port');
+        const binary = flags.find((arg) => arg.startsWith('--bin='))?.slice('--bin='.length) ?? (uploadProject ? resolve(uploadProject, '.wicro/build/firmware.bin') : undefined);
+        if (!binary) throw new Error('ESP8266 Arduino upload requires --project or --bin');
+        const expectedMac = flags.find((arg) => arg.startsWith('--mac='))?.slice('--mac='.length);
+        const result = await new programmerModule.Esp8266NodeProgrammer({ path, expectedMac, onLog: (/** @type {string} */ message) => { if (!json) console.error(message); } }).writeArduinoFlash(new Uint8Array(await readFile(resolve(binary))));
+        emit({ command: 'upload', ...result }, json, `Uploaded and verified ${binary} on ESP8266 (${result.mac})`);
         return 0;
       }
       if (uploadBoard === 'esp8266-bare-metal' || flags.includes('--programmer=esp8266-uart')) {

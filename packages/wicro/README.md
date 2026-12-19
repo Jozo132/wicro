@@ -10,7 +10,7 @@ import { buildNodeProject } from '@jozo132/wicro/node-build';
 const result = await buildNodeProject({ project: '/path/to/project' });
 ```
 
-The project requires a `wicro.json` manifest. SDK and compiler assets are downloaded on demand and cached; the build uses WASM and does not invoke PlatformIO.
+The project requires a `wicro.json` manifest. SDK and compiler assets are downloaded on demand and cached; the build uses WASM and does not invoke PlatformIO. Set `build.sdkSource` to an SDK archive path relative to the project when using a local SDK; `WICRO_SDK_SOURCE` overrides this setting.
 
 ## Install
 

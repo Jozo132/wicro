@@ -26,7 +26,16 @@ export const prepareEsp8266ArduinoScript = (source, vtables) => {
     else output.push(line);
   }
   if (active.length !== 1) throw new Error('Unclosed linker template');
-  return output.join('\n').replaceAll('MMU_IRAM_SIZE', '32768').replace('INCLUDE "../ld/eagle.rom.addr.v6.ld"', 'INCLUDE "rom.ld"');
+  return output.join('\n').replaceAll('MMU_IRAM_SIZE', '32768')
+    .replace('    *(.ver_number)', String.raw`    *cont_S.S.o(.irom0.text.literal .irom0.text)
+    *(.rodata .rodata.*)
+    *(.ver_number)`)
+    .replace('    *(.text.app_entry*)', '    *.cpp.o(.literal.app_entry* .text.app_entry*)\n    *(.text.app_entry*)')
+    .replace('*.c.o(.literal* .text*)', '*.c.o(.literal* .text* *irom.text.*)')
+    .replace('*.cpp.o(EXCLUDE_FILE (umm_malloc.cpp.o) .literal* EXCLUDE_FILE (umm_malloc.cpp.o) .text*)', '*.cpp.o(EXCLUDE_FILE (umm_malloc.cpp.o) .literal* EXCLUDE_FILE (umm_malloc.cpp.o) .text* EXCLUDE_FILE (umm_malloc.cpp.o) *irom.text.*)')
+    .replace('*.cc.o(.literal* .text*)', '*.cc.o(.literal* .text* *irom.text.*)')
+    .replace('    *(.literal .text .iram.literal .iram.text .iram.text.* .literal.* .text.* .stub .gnu.warning .gnu.linkonce.literal.* .gnu.linkonce.t.*.literal .gnu.linkonce.t.*)', '    *(.literal .text .iram.literal .iram.text .iram.text.* .literal.* .text.* .stub .gnu.warning .gnu.linkonce.literal.* .gnu.linkonce.t.*.literal .gnu.linkonce.t.*)\n    *(*iram.text.*)')
+    .replace('INCLUDE "../ld/eagle.rom.addr.v6.ld"', 'INCLUDE "rom.ld"');
 };
 
 /** @type {import('./registry.js').PlatformAdapter} */
@@ -37,6 +46,7 @@ export const esp8266ArduinoPlatformAdapter = Object.freeze({
     const root=host.sdkCacheDirectory, recipe=/** @type {Esp8266ArduinoRecipe} */(board.metadata.esp8266Arduino);
     if(!root||!recipe?.variant)throw new Error('Genuine ESP8266 Arduino SDK and variant required');
     const inventory=/** @type {string[]} */(JSON.parse(await text(host,root,'inventory.json')));
+    const files={'wicro-esp8266-compat.h':'#ifndef PSTRN\n#define PSTRN(s,n) (__extension__({static const char __pstr__[] __attribute__((__aligned__(n))) __attribute__((section(".irom0.pstr.wicro"))) = (s); &__pstr__[0];}))\n#endif\n'};
     const core='framework/cores/esp8266', paths=inventory.filter((path)=>path.startsWith(core+'/')&&/\.(c|cpp|S)$/.test(path));
     const includeDirs=[`/sdk/${core}`,`/sdk/framework/variants/${recipe.variant}`,'/sdk/framework/tools/sdk/include','/sdk/framework/tools/sdk/lwip2/include','/sdk/sysroot/include/c++/10.3.0','/sdk/sysroot/include/c++/10.3.0/xtensa-lx106-elf','/sdk/gcc/include','/sdk/sysroot/include','/sdk/gcc/include-fixed','/sdk/tool/include'];
     const build=/** @type {{sources?:string[],flags?:string[],defines?:string[]}} */(projectManifest.build??{});
@@ -45,23 +55,33 @@ export const esp8266ArduinoPlatformAdapter = Object.freeze({
     for(;;){let added=false;for(const match of scan.matchAll(/^\s*#\s*include\s*[<"]([^">]+)[">]/gm)){
       const candidate=inventory.find((path)=>path.startsWith('framework/libraries/')&&path.endsWith('/'+match[1])&&!/\/(examples|tests?)\//.test(path));const library=candidate?.split('/')[2];
       if(!library||selected.has(library))continue;selected.add(library);added=true;includeDirs.push(`/sdk/framework/libraries/${library}/src`,`/sdk/framework/libraries/${library}`);
-      for(const path of inventory.filter((path)=>path.startsWith(`framework/libraries/${library}/`)&&!/\/(examples|tests?)\//.test(path))){if(/\.(c|cpp|S)$/.test(path))paths.push(path);if(/\.(h|hpp|c|cpp)$/.test(path))scan+='\n'+await text(host,root,path);}
+      for(const path of inventory.filter((path)=>path.startsWith(`framework/libraries/${library}/`)&&!/\/(examples|tests?)\//.test(path))){
+        if(library==='LittleFS'&&(path.includes('/lib/littlefs/bd/')||path==='framework/libraries/LittleFS/src/lfs.c'||path==='framework/libraries/LittleFS/src/lfs_util.c'))continue;
+        if(/\.(c|cpp|S)$/.test(path))paths.push(path);if(/\.(h|hpp|c|cpp)$/.test(path))scan+='\n'+await text(host,root,path);
+      }
     }if(!added)break;}
     /** @type {Array<{name:string,source:string,language:'c'|'c++'|'assembly',includeDirs:string[],compilerFlags:string[]}>} */const extraUnits=[];
     for(const path of [...new Set(paths)].sort()){
       let source=(await text(host,root,path)).replace(/, nothrow(?=\)\))/g,'');
       if(path===`${core}/gdb_hooks.cpp`)source=source.replace('static bool IRAM_ATTR __gdb_no_op()', 'bool IRAM_ATTR __gdb_no_op()');
       if(path===`${core}/core_esp8266_postmortem.cpp`)source=source.replace('static void postmortem_report(uint32_t sp_dump)', 'extern "C" __attribute__((used)) void postmortem_report(uint32_t sp_dump)');
-      extraUnits.push({name:path.replace(/\W/g,'_')+'.o',source,language:path.endsWith('.S')?'assembly':path.endsWith('.cpp')?'c++':'c',includeDirs:['/sdk/'+path.split('/').slice(0,-1).join('/')],compilerFlags:path.endsWith('.S')?['-x','assembler-with-cpp']:[]});
+      if(path===`${core}/cont.S`)source=source.replaceAll('.section .irom0.text','.section .irom0.text,"ax"').replace(/^\s*\.text\s*$/gm,'    .section .text,"ax"');
+      const extension=path.slice(path.lastIndexOf('.')+1);
+      extraUnits.push({name:path.replace(/\W/g,'_')+'.'+extension+'.o',source,language:extension==='S'?'assembly':extension==='cpp'?'c++':'c',includeDirs:['/sdk/'+path.split('/').slice(0,-1).join('/')],compilerFlags:extension==='S'?['-x','assembler-with-cpp']:[]});
     }
-    return {compilerFlags:['-std=gnu++17','-Os','-fintegrated-as','-mlongcalls','-fno-rtti','-fno-exceptions','-fno-builtin','-ffunction-sections','-fdata-sections','-falign-functions=4','-Wno-unknown-attributes','-Wno-ignored-attributes',...(build.flags??[])],defines:['__ets__','ICACHE_FLASH','_GNU_SOURCE','ESP8266','ARDUINO=10819','ARDUINO_ARCH_ESP8266',`ARDUINO_BOARD="${board.id}"`,`F_CPU=${board.clockHz}L`,'NONOSDK22x_190703=1','LWIP_OPEN_SRC','TCP_MSS=1460','LWIP_FEATURES=1','LWIP_IPV6=0','VTABLES_IN_FLASH','MMU_IRAM_SIZE=0x8000','MMU_ICACHE_SIZE=0x8000',...(build.defines??[])],includeDirs,extraUnits,preopens:{'/sdk':root}};
+    extraUnits.push({name:'wicro-esp8266-atomic.c.o',source:'unsigned char __atomic_load_1(const volatile void *address, int order) { (void)order; __asm__ __volatile__("" ::: "memory"); unsigned char value = *(const volatile unsigned char *)address; __asm__ __volatile__("" ::: "memory"); return value; }',language:'c',includeDirs:[],compilerFlags:[]});
+    return {compilerFlags:['-std=gnu++17','-include','/tmp/wicro-esp8266-compat.h','-Os','-fintegrated-as','-mlongcalls','-mtext-section-literals','-fno-rtti','-fno-exceptions','-fno-builtin','-ffunction-sections','-fdata-sections','-falign-functions=4','-Wno-unknown-attributes','-Wno-ignored-attributes',...(build.flags??[])],defines:['__ets__','ICACHE_FLASH','_GNU_SOURCE','ESP8266','ARDUINO=10819','ARDUINO_ARCH_ESP8266',`ARDUINO_BOARD="${board.id}"`,`F_CPU=${board.clockHz}L`,'NONOSDK22x_190703=1','LWIP_OPEN_SRC','TCP_MSS=1460','LWIP_FEATURES=1','LWIP_IPV6=0','VTABLES_IN_FLASH','MMU_IRAM_SIZE=0x8000','MMU_ICACHE_SIZE=0x8000',...(build.defines??[])],includeDirs,extraUnits,files,preopens:{'/sdk':root}};
   },
-  async prepareLinkPlan({host,compiledObjects}) {
+  async prepareLinkPlan({host,compiledObjects,projectManifest}) {
     const root=host.sdkCacheDirectory;if(!root)throw new Error('ESP8266 Arduino SDK missing');
+    const flashLayout=projectManifest.build?.flashLayout??'4m1m';
+    const flashProfiles={'1m64':2,'4m1m':4};
+    const flashSizeCode=flashProfiles[flashLayout];
+    if(!flashSizeCode)throw new Error(`Unsupported ESP8266 Arduino flash layout ${flashLayout}`);
     const rom=await text(host,root,'framework/tools/sdk/ld/eagle.rom.addr.v6.ld');
     const common=prepareEsp8266ArduinoScript(await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.h'),await text(host,root,'framework/tools/sdk/ld/eagle.app.v6.common.ld.vtables.h')).replace('INCLUDE "rom.ld"',rom);
-    const flash=(await text(host,root,'framework/tools/sdk/ld/eagle.flash.4m1m.ld')).replace('INCLUDE "local.eagle.app.v6.common.ld"',common);
+    const flash=(await text(host,root,`framework/tools/sdk/ld/eagle.flash.${flashLayout}.ld`)).replace('INCLUDE "local.eagle.app.v6.common.ld"',common);
     const eboot=await host.readFile(`${root}/framework/bootloaders/eboot/eboot.elf`,{encoding:'binary'});if(!(eboot instanceof Uint8Array))throw new Error('Genuine ESP8266 eboot ELF required');
-    return {objects:compiledObjects,preopens:{'/sdk':root},libraryPaths:['/sdk/framework/tools/sdk/lib/NONOSDK22x_190703','/sdk/framework/tools/sdk/lib','/sdk/lib'],libraries:['hal','phy','pp','net80211','lwip2-1460-feat','wpa','crypto','main','wps','bearssl','espnow','smartconfig','airkiss','wpa2','stdc++','m','c','gcc'],linkerScripts:{'flash.ld':flash},entry:'app_entry',undefinedSymbols:['app_entry'],extraLinkerArgs:['--wrap=system_restart_local','--wrap=spi_flash_read'],firmwareFormat:'esp8266-arduino',imageOptions:{eboot}};
+    return {objects:compiledObjects,preopens:{'/sdk':root},libraryPaths:['/sdk/framework/tools/sdk/lib/NONOSDK22x_190703','/sdk/framework/tools/sdk/lib','/sdk/lib'],libraries:['hal','phy','pp','net80211','lwip2-1460-feat','wpa','crypto','main','wps','bearssl','espnow','smartconfig','airkiss','wpa2','stdc++','m','c','gcc'],linkerScripts:{'flash.ld':flash},entry:'app_entry',undefinedSymbols:['app_entry'],extraLinkerArgs:['--no-check-sections','--wrap=system_restart_local','--wrap=spi_flash_read'],firmwareFormat:'esp8266-arduino',imageOptions:{eboot,flashSizeCode}};
   }
 });

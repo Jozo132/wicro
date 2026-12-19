@@ -25,7 +25,14 @@ export const buildNodeProject = async (options) => {
   for (const dependency of Object.keys(manifest.dependencies ?? {}).filter((name) => name.endsWith('-sdk'))) {
     const sdk = await readManifest(dependency);
     /** @type {Record<string,string>} */ const localSources = {};
+    const sdkSource = config.build?.sdkSource;
+    if (typeof sdkSource === 'string' && sdkSource.length > 0) {
+      localSources[dependency] = /^(https?:\/\/|file:\/\/)/.test(sdkSource)
+        ? sdkSource
+        : pathToFileURL(resolve(project, sdkSource)).href;
+    }
     for (const base of [resolve('dist/assets'), resolve(registryRoot, '../dist/assets')]) {
+      if (localSources[dependency]) break;
       const path = join(base, `${dependency}-${sdk.version}.zip`);
       try { await readFile(path); localSources[dependency] = pathToFileURL(path).href; break; }
       catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
